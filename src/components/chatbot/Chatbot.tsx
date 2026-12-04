@@ -25,6 +25,8 @@ interface Message {
   content: string;
   type?: 'text' | 'workout' | 'nutrition';
   timestamp?: string;
+  toolsUsed?: string[];
+  reasoningSteps?: string[];
 }
 
 export default function Chatbot() {
@@ -57,6 +59,40 @@ export default function Chatbot() {
     setLoading(true);
 
     try {
+      // 1. Try the Python Intelligent AI Agent (/api/ml/agent/advise) first
+      const storedProfile = localStorage.getItem('userProfile');
+      const p = storedProfile ? JSON.parse(storedProfile) : {};
+      const agentRes = await fetch('/api/ml/agent/advise', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: textToSend,
+          age: Number(p.age) || 25,
+          gender: p.gender === 'female' ? 'Female' : 'Male',
+          weight: Number(p.weight) || 75,
+          height: Number(p.height) || 180,
+          fitness_goal: p.fitnessGoal || 'maintenance',
+          experience_level: p.workoutExperience || 'intermediate',
+        }),
+      });
+
+      if (agentRes.ok) {
+        const agentData = await agentRes.json();
+        setMessages(prev => [
+          ...prev,
+          {
+            role: 'assistant',
+            content: agentData.content,
+            type: agentData.type || 'text',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            toolsUsed: agentData.tools_used,
+            reasoningSteps: agentData.reasoning_steps,
+          }
+        ]);
+        return;
+      }
+
+      // 2. Fallback to Gemini AI Coach if Python Agent backend is unavailable
       const prompt = `User asks: ${textToSend}. Provide a helpful, clean, professional, and scientifically sound fitness/nutrition response. Keep formatting clean with bullet points where appropriate. Return your response strictly as a JSON object with two fields: "content" (the response text) and "type" (one of "text", "workout", "nutrition").`;
       const systemInstruction = "You are FlexAI, a world-class AI Fitness & Performance Coach. You speak professionally, clearly, and concisely.";
 
@@ -156,6 +192,29 @@ export default function Chatbot() {
                 <div className="text-xs sm:text-sm whitespace-pre-wrap leading-relaxed">
                   {msg.content}
                 </div>
+                {msg.toolsUsed && msg.toolsUsed.length > 0 && (
+                  <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                    <div className="flex flex-wrap gap-1">
+                      {msg.toolsUsed.map((tool) => (
+                        <Badge key={tool} variant="outline" className="text-[10px] py-0 px-1.5 bg-slate-50 text-slate-600">
+                          {tool}
+                        </Badge>
+                      ))}
+                    </div>
+                    {msg.reasoningSteps && msg.reasoningSteps.length > 0 && (
+                      <details className="text-[11px] text-slate-500">
+                        <summary className="cursor-pointer font-medium text-[#2563EB] hover:underline">
+                          Agent Reasoning Trace ({msg.reasoningSteps.length} steps)
+                        </summary>
+                        <ul className="mt-1 space-y-0.5 list-disc pl-4">
+                          {msg.reasoningSteps.map((step, i) => (
+                            <li key={i}>{step}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           ))}

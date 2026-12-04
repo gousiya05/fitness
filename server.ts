@@ -330,6 +330,11 @@ async function startServer() {
     proxyToFastAPI(req, res, "/recommend-workout", "POST");
   });
 
+  // Intelligent AI Agent (Python FlexAIAgent)
+  app.post("/api/ml/agent/advise", async (req, res) => {
+    proxyToFastAPI(req, res, "/agent/advise", "POST");
+  });
+
   // Algorithm Lab — list datasets
   app.get("/api/ml/lab/datasets", async (req, res) => {
     proxyToFastAPI(req, res, "/lab/datasets", "GET");

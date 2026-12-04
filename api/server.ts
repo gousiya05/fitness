@@ -333,6 +333,7 @@ app.get("/api/ml/health", (req, res) => proxyToFastAPI(req, res, "/health", "GET
 app.post("/api/ml/predict-bmi", (req, res) => proxyToFastAPI(req, res, "/predict-bmi", "POST"));
 app.post("/api/ml/predict-calories", (req, res) => proxyToFastAPI(req, res, "/predict-calories", "POST"));
 app.post("/api/ml/recommend-workout", (req, res) => proxyToFastAPI(req, res, "/recommend-workout", "POST"));
+app.post("/api/ml/agent/advise", (req, res) => proxyToFastAPI(req, res, "/agent/advise", "POST"));
 app.get("/api/ml/lab/datasets", (req, res) => proxyToFastAPI(req, res, "/lab/datasets", "GET"));
 app.get("/api/ml/lab/algorithms", (req, res) => proxyToFastAPI(req, res, "/lab/algorithms", "GET"));
 app.post("/api/ml/lab/train", (req, res) => proxyToFastAPI(req, res, "/lab/train", "POST"));

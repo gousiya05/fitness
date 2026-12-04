@@ -11,3 +11,6 @@ coverage/
 ml/datasets/
 ml/model.json
 ml/weights.bin
+
+.vercel
+.env*

@@ -1233,6 +1233,29 @@ async def lab_compare():
 
 
 # ---------------------------------------------------------------------------
+# Intelligent AI Agent Endpoint (CIA-3)
+# ---------------------------------------------------------------------------
+class AgentRequest(BaseModel):
+    query: str = Field(..., min_length=1, description="User question or fitness goal")
+    age: int = Field(25, ge=10, le=100)
+    gender: str = Field("Male")
+    weight: float = Field(75.0, ge=25.0, le=300.0)
+    height: float = Field(180.0, ge=100.0, le=250.0)
+    fitness_goal: str = Field("maintenance")
+    experience_level: str = Field("intermediate")
+    duration: float = Field(40.0, ge=5.0, le=240.0)
+    heart_rate: float = Field(140.0, ge=60.0, le=220.0)
+
+
+@app.post("/agent/advise", summary="Run the FlexAI Python Intelligent Agent")
+async def agent_advise(req: AgentRequest):
+    from agent import FlexAIAgent
+    agent = FlexAIAgent(models)
+    profile = req.model_dump(exclude={"query"})
+    return agent.run(req.query, profile)
+
+
+# ---------------------------------------------------------------------------
 # Entrypoint
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
