@@ -8,9 +8,9 @@ import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import mongoose from "mongoose";
 import cors from "cors";
-import { User } from "./models/User";
-import { Progress } from "./models/Progress";
-import { WorkoutHistory } from "./models/WorkoutHistory";
+import { User } from "./models/User.js";
+import { Progress } from "./models/Progress.js";
+import { WorkoutHistory } from "./models/WorkoutHistory.js";
 
 dotenv.config();
 
