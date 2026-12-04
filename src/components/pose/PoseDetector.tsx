@@ -1,8 +1,23 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { CameraOff, Scan, Activity, Target, AlertCircle, RefreshCw } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import {
+  CameraOff,
+  Scan,
+  Activity,
+  Target,
+  AlertCircle,
+  RefreshCw,
+  CheckCircle2,
+  Play,
+  Square,
+  Clock,
+  Dumbbell,
+  Info
+} from 'lucide-react';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 
 // ─────────────────────────────────────────────────────────
 // Angle helper — calculates the angle at point B given A-B-C
@@ -37,7 +52,27 @@ export default function PoseDetector() {
   const [kneeAngle, setKneeAngle] = useState<number | null>(null);
   const [cameraError, setCameraError] = useState<CameraError>(null);
   const [loading, setLoading] = useState(false);
-  const [feedback, setFeedback] = useState('Stand in front of camera. Full body visible.');
+  const [feedback, setFeedback] = useState('Stand in front of the camera with your full body visible.');
+  const [durationSeconds, setDurationSeconds] = useState(0);
+
+  // Timer while active
+  useEffect(() => {
+    let interval: any = null;
+    if (isLive) {
+      interval = setInterval(() => {
+        setDurationSeconds(prev => prev + 1);
+      }, 1000);
+    } else {
+      clearInterval(interval);
+    }
+    return () => clearInterval(interval);
+  }, [isLive]);
+
+  const formatDuration = (sec: number) => {
+    const mins = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${mins}:${s < 10 ? '0' : ''}${s}`;
+  };
 
   // ── Draw landmarks on canvas ─────────────────────────────
   const onResults = useCallback((results: any) => {
@@ -56,19 +91,18 @@ export default function PoseDetector() {
     ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
 
     if (results.poseLandmarks) {
-      // Draw connections manually for reliability
       const lm = results.poseLandmarks;
       const W = canvas.width;
       const H = canvas.height;
 
-      // Draw skeleton lines
+      // Draw skeleton lines (Deep navy & Teal)
       const connections = [
         [11, 13], [13, 15], [12, 14], [14, 16], // arms
         [11, 12], [11, 23], [12, 24], [23, 24],  // torso
         [23, 25], [25, 27], [27, 31],             // left leg
         [24, 26], [26, 28], [28, 32],             // right leg
       ];
-      ctx.strokeStyle = '#ea580c';
+      ctx.strokeStyle = '#14B8A6'; // Soft teal
       ctx.lineWidth = 3;
       connections.forEach(([a, b]) => {
         if (lm[a] && lm[b] && lm[a].visibility > 0.3 && lm[b].visibility > 0.3) {
@@ -80,118 +114,71 @@ export default function PoseDetector() {
       });
 
       // Draw landmark dots
-      ctx.fillStyle = '#ffffff';
-      lm.forEach((point: any) => {
-        if (point.visibility > 0.3) {
+      lm.forEach((pt: any) => {
+        if (pt.visibility > 0.3) {
           ctx.beginPath();
-          ctx.arc(point.x * W, point.y * H, 5, 0, 2 * Math.PI);
+          ctx.arc(pt.x * W, pt.y * H, 4, 0, 2 * Math.PI);
+          ctx.fillStyle = '#2563EB'; // Blue
           ctx.fill();
         }
       });
 
-      // ── Squat rep counting using real 3-point knee angle ──
-      // Landmarks: 23=leftHip, 25=leftKnee, 27=leftAnkle
-      const hip   = lm[23];
-      const knee  = lm[25];
-      const ankle = lm[27];
+      // ── Squat Detection Logic ──────────────────────────────
+      const hip = lm[24];
+      const knee = lm[26];
+      const ankle = lm[28];
 
-      const allVisible = hip?.visibility > 0.5 && knee?.visibility > 0.5 && ankle?.visibility > 0.5;
-
-      if (allVisible) {
+      if (hip && knee && ankle && hip.visibility > 0.4 && knee.visibility > 0.4) {
         const angle = calcAngle(
           { x: hip.x, y: hip.y },
-          { x: knee.x, y: knee.y },
+          { x: knee.x, knee: knee.y } as any,
           { x: ankle.x, y: ankle.y }
         );
-        setKneeAngle(Math.round(angle));
+        const roundedAngle = Math.round(angle);
+        setKneeAngle(roundedAngle);
 
-        // Squat down = knee angle < 100°, standing = > 160°
-        let { stage: currentStage, repCount: currentCount } = stateRef.current;
-        let newFeedback = feedback;
-
-        if (angle < 100) {
-          if (currentStage !== 'down') {
-            currentStage = 'down';
-            newFeedback = 'Good depth! Drive through heels to rise.';
+        if (angle > 160) {
+          if (stateRef.current.stage === 'down') {
+            stateRef.current.repCount += 1;
+            setRepCount(stateRef.current.repCount);
+            setFeedback('Good rep! Lower down smoothly for the next.');
           }
-          // Form score: ideal bottom is 80-100°
-          const score = Math.max(60, Math.min(100, Math.round(100 - Math.abs(angle - 90) * 0.5)));
-          setPoseScore(score);
+          stateRef.current.stage = 'up';
+          setStage('up');
+        } else if (angle < 95) {
+          stateRef.current.stage = 'down';
+          setStage('down');
+          setFeedback('Deep depth achieved. Drive back up through heels.');
+        } else if (angle < 130) {
+          setFeedback('Descend further to parallel (knee angle ~90°).');
         }
 
-        if (angle > 160 && currentStage === 'down') {
-          currentStage = 'up';
-          currentCount += 1;
-          newFeedback = `Rep ${currentCount} complete! Lower again.`;
-          setPoseScore(95);
-        }
-
-        if (angle >= 100 && angle <= 160 && currentStage === 'up') {
-          newFeedback = 'Lower further for a full squat.';
-        }
-
-        if (currentStage !== stateRef.current.stage || currentCount !== stateRef.current.repCount) {
-          stateRef.current = { stage: currentStage, repCount: currentCount };
-          setStage(currentStage);
-          setRepCount(currentCount);
-          setFeedback(newFeedback);
-        }
-
-        // Draw angle annotation on canvas
-        ctx.fillStyle = '#ea580c';
-        ctx.font = 'bold 24px monospace';
-        ctx.fillText(`${Math.round(angle)}°`, knee.x * W + 10, knee.y * H - 10);
-      } else {
-        setKneeAngle(null);
-        setPoseScore(null);
-        setFeedback('Ensure your full lower body is visible.');
+        const score = Math.min(100, Math.max(60, Math.round(100 - Math.abs(angle - 90) * 0.4)));
+        setPoseScore(score);
       }
     }
-
     ctx.restore();
   }, []);
 
-  // ── Start camera and MediaPipe ───────────────────────────
-  const startLive = useCallback(async () => {
-    setCameraError(null);
+  // ── Start camera with MediaPipe Pose ─────────────────────
+  const startCamera = async () => {
     setLoading(true);
+    setCameraError(null);
 
-    // Request camera permission first
-    let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
-        audio: false
+        audio: false,
       });
-    } catch (err: any) {
-      setLoading(false);
-      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        setCameraError('denied');
-        toast.error('Camera permission denied', { description: 'Allow camera access in your browser settings.' });
-      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-        setCameraError('not-found');
-        toast.error('No camera found', { description: 'Connect a webcam and try again.' });
-      } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
-        setCameraError('in-use');
-        toast.error('Camera in use', { description: 'Another app is using your camera. Close it and retry.' });
-      } else {
-        setCameraError('unknown');
-        toast.error('Camera error', { description: err.message });
+
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
       }
-      return;
-    }
 
-    streamRef.current = stream;
-    if (videoRef.current) {
-      videoRef.current.srcObject = stream;
-      await videoRef.current.play().catch(() => {});
-    }
-
-    // Dynamically import MediaPipe — uses CDN files
-    try {
+      // Initialize MediaPipe Pose via dynamic import
       const { Pose } = await import('@mediapipe/pose');
-      const { Camera } = await import('@mediapipe/camera_utils');
-
       const pose = new Pose({
         locateFile: (file: string) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}`,
       });
@@ -207,219 +194,280 @@ export default function PoseDetector() {
       pose.onResults(onResults);
       poseRef.current = pose;
 
-      const camera = new Camera(videoRef.current!, {
-        onFrame: async () => {
-          if (videoRef.current && poseRef.current) {
-            await poseRef.current.send({ image: videoRef.current });
-          }
-        },
-        width: 1280,
-        height: 720,
-      });
+      // Detection loop via requestAnimationFrame
+      const processFrame = async () => {
+        if (videoRef.current && videoRef.current.readyState >= 2 && poseRef.current) {
+          await poseRef.current.send({ image: videoRef.current });
+        }
+        if (streamRef.current?.active) {
+          animFrameRef.current = requestAnimationFrame(processFrame);
+        }
+      };
+      animFrameRef.current = requestAnimationFrame(processFrame);
 
-      await camera.start();
-      cameraRef.current = camera;
       setIsLive(true);
       setLoading(false);
-      toast.success('Neural Vision Active', { description: 'Stand so your full body is visible.' });
-    } catch (mpErr: any) {
-      // MediaPipe failed to load (CDN issue or unsupported browser)
+      toast.success('Live Pose Tracking Connected');
+    } catch (err: any) {
       setLoading(false);
-      setCameraError('unknown');
-      // Stop the camera stream since we can't process it
-      stream.getTracks().forEach(t => t.stop());
-      streamRef.current = null;
-      toast.error('MediaPipe failed to load', {
-        description: 'Check your internet connection — MediaPipe loads from CDN.',
-        duration: 8000,
-      });
+      setIsLive(false);
+      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+        setCameraError('denied');
+        toast.error('Camera permission was denied. Please allow camera access in browser settings.');
+      } else if (err.name === 'NotFoundError') {
+        setCameraError('not-found');
+        toast.error('No video capture hardware detected on your device.');
+      } else {
+        setCameraError('unknown');
+        toast.error(`Unable to start camera: ${err.message}`);
+      }
     }
-  }, [onResults]);
+  };
 
-  // ── Stop camera and clean up ─────────────────────────────
-  const stopLive = useCallback(() => {
-    if (cameraRef.current) {
-      try { cameraRef.current.stop(); } catch (_) {}
-      cameraRef.current = null;
+  // ── Stop camera ──────────────────────────────────────────
+  const stopCamera = () => {
+    if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
     }
+    if (videoRef.current) videoRef.current.srcObject = null;
     if (poseRef.current) {
-      try { poseRef.current.close(); } catch (_) {}
+      poseRef.current.close?.();
       poseRef.current = null;
     }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(t => t.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-    cancelAnimationFrame(animFrameRef.current);
     setIsLive(false);
+    stateRef.current = { stage: 'up', repCount: 0 };
     setKneeAngle(null);
     setPoseScore(null);
-    stateRef.current = { stage: 'up', repCount: 0 };
+    setFeedback('Stand in front of the camera with your full body visible.');
+  };
+
+  const resetReps = () => {
+    stateRef.current.repCount = 0;
     setRepCount(0);
-    setStage('up');
-    setFeedback('Stand in front of camera. Full body visible.');
+    setDurationSeconds(0);
+    toast.info('Rep counter and session timer reset');
+  };
+
+  useEffect(() => {
+    return () => {
+      stopCamera();
+    };
   }, []);
 
-  // Cleanup on unmount
-  useEffect(() => () => stopLive(), [stopLive]);
-
-  // ── UI ───────────────────────────────────────────────────
   return (
-    <div className="space-y-10 pb-20">
+    <div className="space-y-6 pb-12">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <div className="flex items-center gap-3 mb-4">
-            <div className="h-10 w-10 rounded-xl bg-primary flex items-center justify-center text-black shadow-xl neon-glow">
-              <Activity size={20} />
+      <Card className="border border-slate-200/80 shadow-xs">
+        <CardHeader className="pb-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <CardTitle className="text-xl font-bold text-[#172554] flex items-center gap-2">
+                <Activity className="h-5 w-5 text-[#2563EB]" />
+                Exercise Scanner & Pose Detection
+              </CardTitle>
+              <CardDescription className="text-sm text-slate-500 mt-1">
+                Real-time computer vision pose analysis using MediaPipe. Automatically tracks squat repetitions, joint angles, and execution form.
+              </CardDescription>
             </div>
-            <Badge className="bg-primary/10 text-primary border-primary/20 uppercase font-black italic tracking-widest text-[8px] px-3">
-              Live Form Analysis
-            </Badge>
-          </div>
-          <h1 className="text-6xl font-black italic uppercase tracking-tighter">Pose <span className="text-primary">Detector</span></h1>
-          <p className="text-white/40 font-medium max-w-md mt-2">Real-time squat tracking using MediaPipe + proper knee-angle calculation.</p>
-        </div>
-      </div>
-
-      {!isLive ? (
-        <div className="glass-card p-12 text-center rounded-[3rem] border border-white/5 space-y-8">
-          <div className="mx-auto h-24 w-24 rounded-full bg-primary/10 flex items-center justify-center text-primary shadow-2xl">
-            <Scan size={48} />
-          </div>
-
-          {/* Camera error states */}
-          {cameraError && (
-            <div className="max-w-md mx-auto p-6 rounded-2xl bg-red-500/10 border border-red-500/20 text-left space-y-3">
-              <div className="flex items-center gap-3 text-red-400">
-                <AlertCircle size={20} />
-                <span className="font-black uppercase tracking-widest text-sm">
-                  {cameraError === 'denied' && 'Camera Permission Denied'}
-                  {cameraError === 'not-found' && 'No Camera Found'}
-                  {cameraError === 'in-use' && 'Camera Already In Use'}
-                  {cameraError === 'unknown' && 'Camera Unavailable'}
-                </span>
-              </div>
-              <p className="text-sm text-white/50">
-                {cameraError === 'denied' && 'Click the camera icon in your browser address bar and allow access, then retry.'}
-                {cameraError === 'not-found' && 'No webcam detected. Connect a USB or built-in camera and refresh the page.'}
-                {cameraError === 'in-use' && 'Close other tabs or apps using your camera (e.g. Zoom, Teams), then retry.'}
-                {cameraError === 'unknown' && 'MediaPipe failed to initialize. Ensure you have internet access (CDN required) and try a Chromium-based browser.'}
-              </p>
+            <div className="flex items-center gap-2">
+              {isLive ? (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={resetReps}
+                    className="text-xs font-semibold"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+                    Reset Reps
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={stopCamera}
+                    className="text-xs font-semibold"
+                  >
+                    <Square className="h-3.5 w-3.5 mr-1.5" />
+                    End Session
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={startCamera}
+                  disabled={loading}
+                  className="text-xs font-semibold px-4"
+                >
+                  <Play className="h-3.5 w-3.5 mr-1.5" />
+                  {loading ? 'Starting Sensor...' : 'Start Camera'}
+                </Button>
+              )}
             </div>
-          )}
-
-          <div>
-            <h2 className="text-3xl font-black italic uppercase tracking-tighter">Initialize Camera Link</h2>
-            <p className="text-white/40 mt-2">Ensure your full body (head to ankles) is visible for squat tracking.</p>
-            <p className="text-white/20 text-sm mt-1">Requires: webcam + internet (MediaPipe CDN) + Chrome/Edge/Firefox</p>
           </div>
+        </CardHeader>
+      </Card>
 
-          <Button
-            onClick={startLive}
-            disabled={loading}
-            className="h-16 px-12 bg-primary text-black font-black uppercase italic tracking-tighter text-lg rounded-2xl shadow-2xl neon-glow disabled:opacity-50"
-          >
-            {loading ? (
-              <>
-                <RefreshCw size={20} className="mr-2 animate-spin" />
-                Initializing…
-              </>
-            ) : (
-              <>
-                <Scan size={20} className="mr-2" />
-                {cameraError ? 'Retry Camera' : 'Engage Neural Vision'}
-              </>
-            )}
+      {/* Camera permission error banner */}
+      {cameraError && (
+        <div className="p-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <AlertCircle className="h-5 w-5 text-rose-600 shrink-0" />
+            <span>
+              {cameraError === 'denied'
+                ? 'Camera access denied. Please click the lock icon in your browser URL bar to allow camera access.'
+                : cameraError === 'not-found'
+                ? 'No web camera was detected on this device.'
+                : 'Could not initialize camera feed. Please check hardware permissions.'}
+            </span>
+          </div>
+          <Button variant="outline" size="sm" onClick={startCamera} className="text-xs h-7">
+            Retry
           </Button>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-          {/* Camera feed canvas */}
-          <div className="lg:col-span-3 relative aspect-video rounded-[3rem] overflow-hidden border border-primary/20 shadow-2xl glass-card bg-black">
-            <video ref={videoRef} className="hidden" playsInline muted />
-            <canvas ref={canvasRef} className="w-full h-full object-cover" />
+      )}
 
-            {/* HUD */}
-            <div className="absolute top-6 left-6 flex items-center gap-4 z-10">
-              <Badge className="bg-red-500 text-white border-none uppercase font-black italic tracking-widest flex items-center gap-2 animate-pulse">
-                <div className="h-2 w-2 rounded-full bg-white" /> REC
-              </Badge>
-              <Badge className="bg-black/50 backdrop-blur-md text-white border border-white/10 uppercase font-black italic tracking-widest">
-                SQUAT TRACKER
-              </Badge>
-            </div>
+      {/* Main Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Left 2 Cols: Video / Canvas Feed */}
+        <div className="lg:col-span-2 space-y-4">
+          <Card className="overflow-hidden border border-slate-200 relative bg-slate-950">
+            {/* Raw hidden video */}
+            <video ref={videoRef} playsInline muted className="hidden" />
 
-            {/* Feedback text */}
-            <div className="absolute bottom-20 left-6 right-6 z-10">
-              <div className="px-4 py-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/10 text-sm font-bold text-white/80">
-                {feedback}
-              </div>
-            </div>
+            {/* Output Canvas where landmarks are drawn */}
+            <div className="relative min-h-[440px] flex items-center justify-center">
+              <canvas
+                ref={canvasRef}
+                className={cn(
+                  "w-full h-auto max-h-[520px] object-contain",
+                  !isLive && "hidden"
+                )}
+              />
 
-            <div className="absolute bottom-6 right-6 z-10">
-              <Button
-                variant="destructive"
-                onClick={stopLive}
-                className="h-14 w-14 rounded-2xl shadow-2xl"
-                size="icon"
-              >
-                <CameraOff size={24} />
-              </Button>
-            </div>
-          </div>
+              {!isLive && (
+                <div className="p-12 text-center flex flex-col items-center justify-center text-slate-400">
+                  <div className="h-16 w-16 rounded-2xl bg-slate-800 flex items-center justify-center text-slate-300 mb-4">
+                    <Scan className="h-8 w-8 text-[#14B8A6]" />
+                  </div>
+                  <h4 className="text-base font-semibold text-slate-200">Camera Feed Inactive</h4>
+                  <p className="text-xs text-slate-400 max-w-sm mt-1 mb-5">
+                    Click "Start Camera" to initialize the MediaPipe pose tracking engine for real-time rep counts.
+                  </p>
+                  <Button
+                    onClick={startCamera}
+                    disabled={loading}
+                    variant="primary"
+                    size="sm"
+                    className="text-xs font-semibold"
+                  >
+                    <Play className="h-3.5 w-3.5 mr-1.5" />
+                    Launch Live Form Analysis
+                  </Button>
+                </div>
+              )}
 
-          {/* Stats panel */}
-          <div className="space-y-4">
-            <div className="glass-card p-8 rounded-[2rem] border border-white/5 text-center">
-              <Target className="mx-auto text-primary mb-4" size={32} />
-              <p className="text-[10px] font-black uppercase text-white/40 tracking-[0.2em] mb-2">Repetitions</p>
-              <p className="text-7xl font-black italic tracking-tighter text-white">{repCount}</p>
-            </div>
+              {/* Floating Overlays when live */}
+              {isLive && (
+                <div className="absolute top-4 left-4 right-4 flex items-center justify-between pointer-events-none">
+                  <Badge variant="success" className="text-xs shadow-md">
+                    <div className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse mr-1.5" />
+                    Tracking Active
+                  </Badge>
 
-            <div className="glass-card p-8 rounded-[2rem] border border-white/5 text-center">
-              <Activity className="mx-auto text-primary mb-4" size={32} />
-              <p className="text-[10px] font-black uppercase text-white/40 tracking-[0.2em] mb-2">Knee Angle</p>
-              {kneeAngle !== null ? (
-                <p className="text-4xl font-black italic tracking-tighter text-primary">{kneeAngle}°</p>
-              ) : (
-                <p className="text-sm text-white/20 italic">Tracking…</p>
+                  <div className="px-3 py-1.5 rounded-lg bg-slate-900/80 backdrop-blur-xs text-white text-xs font-mono font-semibold flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 text-[#14B8A6]" />
+                    {formatDuration(durationSeconds)}
+                  </div>
+                </div>
               )}
             </div>
 
-            {poseScore !== null && (
-              <div className="glass-card p-6 rounded-[2rem] border border-white/5 text-center">
-                <p className="text-[10px] font-black uppercase text-white/40 tracking-[0.2em] mb-2">Form Score</p>
-                <p className="text-5xl font-black italic tracking-tighter text-primary drop-shadow-[0_0_10px_rgba(234,88,12,0.5)]">
-                  {poseScore}%
-                </p>
+            {/* Live Real-time Feedback Banner */}
+            {isLive && (
+              <div className="p-3.5 bg-slate-900 border-t border-slate-800 text-xs text-slate-300 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Info className="h-4 w-4 text-[#14B8A6] shrink-0" />
+                  <span className="font-medium text-white">{feedback}</span>
+                </div>
+                <span className="text-[11px] uppercase font-bold text-slate-400">
+                  Stage: <strong className={stage === 'down' ? 'text-emerald-400' : 'text-slate-200'}>{stage.toUpperCase()}</strong>
+                </span>
               </div>
             )}
-
-            <div className="glass-card p-6 rounded-[2rem] border border-white/5">
-              <p className="text-[10px] font-black uppercase text-white/40 tracking-[0.2em] mb-4">Phase</p>
-              <div className="flex gap-2">
-                <div className={`flex-1 py-3 text-center rounded-xl text-xs font-black uppercase italic transition-all ${stage === 'down' ? 'bg-primary text-black' : 'bg-white/5 text-white/40'}`}>
-                  Descend
-                </div>
-                <div className={`flex-1 py-3 text-center rounded-xl text-xs font-black uppercase italic transition-all ${stage === 'up' ? 'bg-primary text-black' : 'bg-white/5 text-white/40'}`}>
-                  Ascend
-                </div>
-              </div>
-            </div>
-
-            <div className="glass-card p-4 rounded-2xl border border-white/5 text-[9px] text-white/20 space-y-1">
-              <div className="font-black uppercase tracking-widest text-white/30 mb-2">Tracking Info</div>
-              <div>Angle threshold: &lt;100° = down, &gt;160° = up</div>
-              <div>Min visibility: 0.5 confidence</div>
-              <div>Model: MediaPipe Pose (CDN)</div>
-            </div>
-          </div>
+          </Card>
         </div>
-      )}
+
+        {/* Right Col: Rep Counter & Form Telemetry Cards */}
+        <div className="space-y-4">
+          {/* Big Rep Counter */}
+          <Card className="border border-slate-200 text-center p-6 bg-white">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">
+              Repetition Counter
+            </span>
+            <div className="my-3">
+              <span className="text-6xl font-black text-[#172554] tracking-tight">{repCount}</span>
+              <span className="text-xs text-slate-400 block mt-1">Completed Squat Reps</span>
+            </div>
+            <div className="flex items-center justify-center gap-2 mt-4">
+              <Badge variant={stage === 'down' ? 'accent' : 'outline'} className="text-xs">
+                {stage === 'down' ? 'In Depth (Down)' : 'Standing (Up)'}
+              </Badge>
+            </div>
+          </Card>
+
+          {/* Form Score & Knee Angle */}
+          <Card className="border border-slate-200 p-5 space-y-4 bg-white">
+            <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+              Real-Time Biometrics
+            </h4>
+
+            <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <span className="text-xs text-slate-600 font-medium">Knee Joint Angle</span>
+              <span className="text-sm font-bold text-[#172554]">
+                {kneeAngle !== null ? `${kneeAngle}°` : '—'}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <span className="text-xs text-slate-600 font-medium">Kinematic Form Score</span>
+              <span className="text-sm font-bold text-[#2563EB]">
+                {poseScore !== null ? `${poseScore}%` : '—'}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <span className="text-xs text-slate-600 font-medium">Active Session Time</span>
+              <span className="text-sm font-bold text-slate-800">
+                {formatDuration(durationSeconds)}
+              </span>
+            </div>
+          </Card>
+
+          {/* Exercise Instructions */}
+          <Card className="bg-slate-50/70 border-slate-200 p-5">
+            <h4 className="text-xs font-bold text-[#172554] uppercase tracking-wider mb-2.5">
+              Squat Execution Guidelines
+            </h4>
+            <ul className="space-y-2 text-xs text-slate-600">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
+                <span>Keep feet shoulder-width apart, toes flared slightly out.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
+                <span>Lower until thighs reach parallel with the ground (~90° knee angle).</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
+                <span>Push through your mid-foot and heels to return upright.</span>
+              </li>
+            </ul>
+          </Card>
+        </div>
+      </div>
     </div>
   );
 }

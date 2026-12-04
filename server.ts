@@ -255,7 +255,7 @@ async function startServer() {
   "disclaimer": "Nutritional values are estimates based on visual analysis"
 }`;
       const result = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: "gemini-3.5-flash-lite",
         contents: [prompt, { inlineData: { data: req.file.buffer.toString("base64"), mimeType: req.file.mimetype } }]
       });
       const text = result.text || '';
@@ -290,7 +290,7 @@ async function startServer() {
       const { prompt, systemInstruction } = req.body;
       const ai = getAiClient();
       const result = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: "gemini-3.5-flash-lite",
         contents: prompt,
         config: {
           responseMimeType: "application/json",

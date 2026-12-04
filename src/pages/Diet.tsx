@@ -2,11 +2,22 @@ import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Sparkles, Utensils, Droplets, Target, Calendar, Info, BrainCircuit, Activity } from 'lucide-react';
+import {
+  Loader2,
+  Sparkles,
+  Utensils,
+  Droplets,
+  Target,
+  Calendar,
+  Flame,
+  Clock,
+  Apple,
+  RefreshCw,
+  Info
+} from 'lucide-react';
 import { generateContent } from '@/services/geminiService';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { motion, AnimatePresence } from 'motion/react';
 import { UserProfile, BodyMetrics } from '@/types';
 import { calculateMetrics } from '@/lib/fitnessUtils';
 
@@ -39,8 +50,8 @@ export default function DietRecommendation() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [metrics, setMetrics] = useState<BodyMetrics | null>(null);
   const [plan, setPlan] = useState<DietPlan | null>(null);
+  const [preference, setPreference] = useState<'non-veg' | 'vegetarian' | 'vegan'>('non-veg');
 
-  // Ensure plan fields have default empty arrays when undefined
   const recoveryTips = plan?.recovery_tips ?? [];
   const weeklyPlanner = plan?.weekly_planner ?? [];
   const meals = plan?.meals ?? [];
@@ -48,220 +59,280 @@ export default function DietRecommendation() {
   useEffect(() => {
     const stored = localStorage.getItem('userProfile');
     if (stored) {
-      const p = JSON.parse(stored) as UserProfile;
-      setProfile(p);
-      setMetrics(calculateMetrics(p));
+      try {
+        const p = JSON.parse(stored) as UserProfile;
+        setProfile(p);
+        setMetrics(calculateMetrics(p));
+        if (p.dietPreference) {
+          setPreference(p.dietPreference.toLowerCase().includes('veg') ? (p.dietPreference.toLowerCase().includes('non') ? 'non-veg' : 'vegetarian') : 'non-veg');
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+    const savedPlan = localStorage.getItem('cachedDietPlan');
+    if (savedPlan) {
+      try {
+        setPlan(JSON.parse(savedPlan));
+      } catch (e) {
+        console.error(e);
+      }
     }
   }, []);
 
   const getDietPlan = async () => {
-    if (!profile || !metrics) {
-      toast.error("Telemetry data unavailable.");
-      return;
-    }
+    const targetCalories = metrics?.tdee || 2150;
+    const proteinTarget = metrics?.macros?.protein || 140;
+    const carbTarget = metrics?.macros?.carbs || 230;
+    const fatTarget = metrics?.macros?.fat || 65;
+
     setLoading(true);
     try {
-      const prompt = `Generate a detailed futuristic diet plan for: 
-      Gender: ${profile.gender}, Age: ${profile.age}, Height: ${profile.height}cm, Weight: ${profile.weight}kg, 
-      Goal: ${profile.fitnessGoal}, Activity: ${profile.activityLevel}, Diet: ${profile.dietPreference}, Allergies: ${profile.allergies || 'none'}.
-      Target Calories: ${metrics.tdee}kcal.
-      
-      You MUST include exact meal plans for: Breakfast, Lunch, Snacks, Pre-Workout, Post-Workout, and Dinner.
-      
-      Return ONLY a JSON object: 
-      { 
-        "summary": "Short scientific analysis of metabolic needs", 
-        "protein_target": "${metrics.macros.protein}g",
-        "water_intake": "${metrics.water} Liters",
-        "daily_calories": "${metrics.tdee} kcal",
-        "macros": { "p": "${metrics.macros.protein}g", "c": "${metrics.macros.carbs}g", "f": "${metrics.macros.fat}g" },
-        "meals": [
-          { "type": "Breakfast", "name": "Meal name", "calories": "approx kcal", "macros": "P/C/F", "time": "08:00" },
-          { "type": "Lunch", "name": "Meal name", "calories": "approx kcal", "macros": "P/C/F", "time": "13:00" },
-          { "type": "Snacks", "name": "Meal name", "calories": "approx kcal", "macros": "P/C/F", "time": "15:00" },
-          { "type": "Pre-Workout", "name": "Meal name", "calories": "approx kcal", "macros": "P/C/F", "time": "16:00" },
-          { "type": "Post-Workout", "name": "Meal name", "calories": "approx kcal", "macros": "P/C/F", "time": "18:00" },
-          { "type": "Dinner", "name": "Meal name", "calories": "approx kcal", "macros": "P/C/F", "time": "20:00" }
-        ],
-        "weekly_planner": [{ "day": "Monday", "theme": "High Carb Re-feed" }, ...7 days],
-        "recovery_tips": ["hydration tip", "metabolic tip", "sleep tip"]
-      }`;
-      
-      const result = await generateContent(prompt, "You are a specialized AI sports nutritionist from the year 2088. Provide scientific, data-driven diet protocols in JSON format.");
-      setPlan(result);
-      toast.success("Nutrition protocols synchronized!");
-    } catch (error) {
-      console.error(error);
-      toast.error("Metabolic link failure.");
+      const prompt = `Generate a clean, professional, and science-backed daily diet plan for: 
+Diet Preference: ${preference}, Target Calories: ${targetCalories} kcal, Target Protein: ${proteinTarget}g, Carbs: ${carbTarget}g, Fat: ${fatTarget}g.
+Allergies: ${profile?.allergies || 'None'}.
+
+You MUST include exact structured meal suggestions for:
+- Breakfast
+- Lunch
+- Snacks
+- Dinner
+
+Return ONLY a strict JSON object matching this schema:
+{ 
+  "summary": "Metabolic and nutritional strategy summary", 
+  "protein_target": "${proteinTarget}g",
+  "water_intake": "${metrics?.water || '3.2'} Liters",
+  "daily_calories": "${targetCalories} kcal",
+  "macros": { "p": "${proteinTarget}g", "c": "${carbTarget}g", "f": "${fatTarget}g" },
+  "meals": [
+    { "type": "Breakfast", "name": "Meal name and ingredients", "calories": "approx kcal", "macros": "e.g. 30g P / 45g C / 12g F", "time": "08:00 AM" },
+    { "type": "Lunch", "name": "Meal name and ingredients", "calories": "approx kcal", "macros": "e.g. 45g P / 60g C / 18g F", "time": "01:00 PM" },
+    { "type": "Snacks", "name": "Healthy snack", "calories": "approx kcal", "macros": "e.g. 15g P / 20g C / 5g F", "time": "04:30 PM" },
+    { "type": "Dinner", "name": "Meal name and ingredients", "calories": "approx kcal", "macros": "e.g. 40g P / 40g C / 15g F", "time": "08:00 PM" }
+  ],
+  "weekly_planner": [
+    { "day": "Monday", "theme": "High Protein & Lean Cuts" },
+    { "day": "Tuesday", "theme": "Complex Carbs & Fiber Balance" },
+    { "day": "Wednesday", "theme": "Omega-3 & Healthy Fats" },
+    { "day": "Thursday", "theme": "Antioxidant Rich Greens" },
+    { "day": "Friday", "theme": "Pre-Workout Glycogen Replenishment" },
+    { "day": "Saturday", "theme": "Micronutrient Variety" },
+    { "day": "Sunday", "theme": "Digestive Reset & Hydration" }
+  ],
+  "recovery_tips": [
+    "Hydrate with 500ml water first thing in the morning",
+    "Distribute protein evenly across 3-4 hour intervals",
+    "Keep post-dinner sodium low to prevent water retention"
+  ]
+}`;
+
+      const systemInstruction = "You are FlexAI's chief performance dietitian. Provide realistic, highly nutritious meals.";
+      const response = await generateContent(prompt, systemInstruction);
+      setPlan(response);
+      localStorage.setItem('cachedDietPlan', JSON.stringify(response));
+      toast.success("Diet plan updated successfully");
+    } catch (err: any) {
+      console.error(err);
+      toast.error("Failed to generate diet plan: " + (err.message || 'Check Gemini configuration'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="space-y-12 pb-20">
-      <section className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-        <div>
-           <Badge className="bg-primary/5 text-primary border-primary/20 mb-4 px-4 py-1.5 uppercase font-black italic tracking-widest text-[10px]">Neural Macro Engine v4.0</Badge>
-           <h1 className="text-5xl md:text-7xl font-black italic tracking-tighter uppercase leading-[0.8]">Fuel <br/> <span className="text-primary text-neon">Protocols</span></h1>
-        </div>
-        <Button 
-          onClick={getDietPlan} 
-          className="h-16 px-12 bg-primary text-black font-black uppercase italic rounded-2xl text-xl shadow-2xl neon-glow active:scale-95 transition-all group"
-          disabled={loading || !profile}
-        >
-          {loading ? <Loader2 className="animate-spin mr-2" /> : <Sparkles size={24} className="mr-2 group-hover:scale-125 transition-transform" />}
-          {loading ? "Synthesizing..." : "Initialize Synthesis"}
-        </Button>
-      </section>
+    <div className="space-y-6 pb-12">
+      {/* Header card */}
+      <Card className="border border-slate-200/80 shadow-xs">
+        <CardHeader className="pb-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <CardTitle className="text-xl font-bold text-[#172554] flex items-center gap-2">
+                <Utensils className="h-5 w-5 text-[#2563EB]" />
+                Personalized Diet Planner
+              </CardTitle>
+              <CardDescription className="text-sm text-slate-500 mt-1">
+                AI-driven nutrition protocol calculated against your metabolic energy requirements and dietary choices.
+              </CardDescription>
+            </div>
 
-      {profile && metrics && (
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-           {[
-             { label: 'Body Mass Index', val: metrics.bmi, icon: Activity, sub: 'METRIC_BM', color: 'text-blue-500' },
-             { label: 'Energy Expenditure', val: `${metrics.tdee}kcal`, icon: Target, sub: 'DAILY_TDEE', color: 'text-primary' },
-             { label: 'Basal Metabolism', val: `${metrics.bmr}kcal`, icon: BrainCircuit, sub: 'REST_STATE', color: 'text-purple-500' },
-             { label: 'Water Reservoir', val: `${metrics.water}L`, icon: Droplets, sub: 'OPTIMAL_FLUID', color: 'text-cyan-500' },
-           ].map((stat, i) => (
-             <Card key={i} className="glass-card p-6 border-white/5 relative overflow-hidden group">
-                <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
-                   <stat.icon size={48} />
-                </div>
-                <div className="text-[8px] font-black uppercase tracking-[0.4em] text-white/20 mb-2">{stat.label}</div>
-                <div className="text-3xl font-black italic tracking-tighter">{stat.val}</div>
-                <Badge variant="outline" className="mt-4 border-white/5 text-[8px] font-black uppercase tracking-widest text-white/30">{stat.sub}</Badge>
-             </Card>
-           ))}
-        </div>
-      )}
-
-      <div className="grid gap-8 lg:grid-cols-12">
-        {/* Left: Macros & History */}
-        <div className="lg:col-span-4 space-y-8">
-           <Card className="glass-card p-8 border-primary/20 bg-primary/5 relative overflow-hidden">
-              <div className="absolute -bottom-10 -right-10 opacity-5">
-                 <Target size={200} />
+            <div className="flex items-center gap-3">
+              {/* Vegetarian / Non-Veg Toggle */}
+              <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setPreference('non-veg')}
+                  className={cn(
+                    "px-3 py-1.5 rounded-md transition-all",
+                    preference === 'non-veg' ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-900"
+                  )}
+                >
+                  Non-Veg
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreference('vegetarian')}
+                  className={cn(
+                    "px-3 py-1.5 rounded-md transition-all",
+                    preference === 'vegetarian' ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-900"
+                  )}
+                >
+                  Vegetarian
+                </button>
               </div>
-              <h3 className="text-xl font-black italic uppercase tracking-tighter mb-8 text-primary">Biometric Targets</h3>
-              <div className="space-y-6">
-                 {[
-                   { label: 'Proteins', val: metrics?.macros.protein || '?', color: 'bg-primary' },
-                   { label: 'Carbohydrates', val: metrics?.macros.carbs || '?', color: 'bg-blue-500' },
-                   { label: 'Lipids (Fats)', val: metrics?.macros.fat || '?', color: 'bg-green-500' },
-                 ].map((m, i) => (
-                   <div key={i} className="space-y-2">
-                      <div className="flex justify-between items-end">
-                         <span className="text-[10px] font-black uppercase text-white/40 tracking-widest">{m.label}</span>
-                         <span className="text-xl font-black italic">{m.val}g</span>
-                      </div>
-                      <div className="h-2 w-full bg-white/5 rounded-full overflow-hidden">
-                         <motion.div 
-                           initial={{ width: 0 }} 
-                           animate={{ width: m.val !== '?' ? '75%' : '0%' }} // Just for viz
-                           className={cn("h-full", m.color)} 
-                         />
-                      </div>
-                   </div>
-                 ))}
-              </div>
-           </Card>
 
-           {plan && (
-             <Card className="glass-card p-8">
-                <h3 className="text-xl font-black italic uppercase tracking-tighter mb-6 flex items-center gap-2">
-                   <Info size={20} className="text-primary" />
-                   Health Intelligence
-                </h3>
-                <div className="space-y-4">
-                   {recoveryTips.map((tip, i) => (
-                     <div key={i} className="flex gap-4 p-4 rounded-2xl bg-white/5 border border-white/5 hover:border-primary/20 transition-all">
-                        <div className="h-2 w-2 rounded-full bg-primary mt-1 shadow-[0_0_8px_var(--color-primary)]" />
-                        <p className="text-xs font-bold text-white/60 leading-relaxed uppercase">{tip}</p>
-                     </div>
-                   ))}
-                </div>
-             </Card>
-           )}
-        </div>
+              <Button
+                onClick={getDietPlan}
+                disabled={loading}
+                variant="primary"
+                size="sm"
+                className="font-semibold text-xs"
+              >
+                {loading ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
+                Generate Meal Plan
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+      </Card>
 
-        {/* Right: Meals Table */}
-        <div className="lg:col-span-8 space-y-8">
-           <AnimatePresence mode="wait">
-             {!plan ? (
-               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="h-full">
-                  <Card className="glass-card h-[600px] flex flex-col items-center justify-center text-center border-dashed border-white/10 p-12">
-                     <div className="h-24 w-24 rounded-[2rem] bg-white/5 flex items-center justify-center text-white/10 mb-8 border border-white/5 shadow-2xl">
-                        <Utensils size={48} />
-                     </div>
-                     <h2 className="text-3xl font-black italic uppercase tracking-tighter text-white/30 mb-4">Neural Data Required</h2>
-                     <p className="text-white/20 font-medium max-w-sm mb-12">System is standing by. Click the synthesis button to initialize daily fuel protocols based on your biological signature.</p>
-                     <div className="flex gap-4">
-                        <div className="h-3 w-12 rounded-full bg-white/5" />
-                        <div className="h-3 w-12 rounded-full bg-white/5" />
-                        <div className="h-3 w-12 rounded-full bg-white/5" />
-                     </div>
-                  </Card>
-               </motion.div>
-             ) : (
-               <motion.div 
-                 key="diet-plan"
-                 initial={{ opacity: 0, y: 20 }}
-                 animate={{ opacity: 1, y: 0 }}
-                 className="space-y-8"
-               >
-                 <div className="grid gap-4 md:grid-cols-2">
-                    {meals.map((meal, i) => (
-                      <motion.div
-                        key={i}
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: i * 0.1 }}
-                      >
-                        <Card className="glass-card group overflow-hidden border-none hover:bg-white/[0.03] transition-all cursor-default">
-                           <div className="absolute top-4 right-4 h-2 w-2 rounded-full bg-primary animate-pulse opacity-0 group-hover:opacity-100 transition-opacity" />
-                           <CardContent className="p-8">
-                              <div className="flex justify-between items-start mb-6">
-                                 <Badge className="bg-primary/10 text-primary border-primary/20 font-black italic text-[10px] uppercase px-4 py-1.5 rounded-xl">
-                                    {meal.type}
-                                 </Badge>
-                                 <div className="text-right">
-                                    <div className="text-sm font-black italic text-white/20">{meal.time}</div>
-                                    <div className="text-[10px] font-black uppercase text-primary">{meal.calories}</div>
-                                 </div>
-                              </div>
-                              <h4 className="text-2xl font-black italic uppercase tracking-tight group-hover:text-primary transition-colors leading-none mb-4">{meal.name}</h4>
-                              <div className="flex items-center gap-3 text-[10px] font-black uppercase text-white/40 tracking-widest bg-black/40 p-3 rounded-xl border border-white/5">
-                                 <Activity size={12} className="text-primary" />
-                                 PROT/CARB/FAT: {meal.macros}
-                              </div>
-                           </CardContent>
-                        </Card>
-                      </motion.div>
-                    ))}
-                 </div>
+      {/* Daily Nutrition Summary Bar */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <Card className="p-4">
+          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Daily Calories</span>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-2xl font-bold text-[#172554]">{plan?.daily_calories || `${metrics?.tdee || 2150} kcal`}</span>
+          </div>
+          <span className="text-[11px] text-slate-400 mt-1 block">Maintenance Target</span>
+        </Card>
 
-                 <Card className="glass-card p-10 border-white/5 relative overflow-hidden">
-                    <div className="absolute top-0 right-0 p-8 opacity-[0.02]">
-                       <Calendar size={120} />
-                    </div>
-                    <div className="flex items-center gap-4 mb-10">
-                       <Calendar className="text-primary" size={28} />
-                       <h3 className="text-2xl font-black italic uppercase tracking-tighter">Hyper-Caloric Timeline</h3>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-                       {weeklyPlanner.map((day, i) => (
-                         <div key={i} className="glass p-5 rounded-2xl border border-white/5 group hover:border-primary/40 transition-all text-center">
-                            <div className="text-[10px] font-black text-primary mb-2 uppercase tracking-[0.2em]">{day.day}</div>
-                            <div className="text-[9px] font-bold text-white/40 uppercase leading-relaxed group-hover:text-white transition-colors">{day.theme}</div>
-                         </div>
-                       ))}
-                    </div>
-                 </Card>
-               </motion.div>
-             )}
-           </AnimatePresence>
-        </div>
+        <Card className="p-4">
+          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Protein Target</span>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-2xl font-bold text-[#2563EB]">{plan?.protein_target || `${metrics?.macros?.protein || 140}g`}</span>
+          </div>
+          <span className="text-[11px] text-slate-400 mt-1 block">Muscle Recovery</span>
+        </Card>
+
+        <Card className="p-4">
+          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Carbohydrates</span>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-2xl font-bold text-amber-600">{plan?.macros?.c || `${metrics?.macros?.carbs || 230}g`}</span>
+          </div>
+          <span className="text-[11px] text-slate-400 mt-1 block">Energy Stores</span>
+        </Card>
+
+        <Card className="p-4">
+          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Hydration Target</span>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-2xl font-bold text-[#14B8A6]">{plan?.water_intake || `${metrics?.water || '3.2'} Liters`}</span>
+          </div>
+          <span className="text-[11px] text-slate-400 mt-1 block">Daily Fluid</span>
+        </Card>
       </div>
+
+      {/* Meal Recommendations */}
+      {meals.length > 0 ? (
+        <div className="space-y-6">
+          <div>
+            <h3 className="text-lg font-bold text-[#172554]">Prescribed Meals</h3>
+            <p className="text-xs text-slate-500">Structured nutrient intake for sustained energy throughout the day</p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {meals.map((meal, index) => (
+              <Card key={index} className="hover:shadow-md transition-shadow">
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between">
+                    <Badge variant="navy" className="text-xs uppercase font-bold tracking-wider">
+                      {meal.type}
+                    </Badge>
+                    <span className="text-xs text-slate-500 flex items-center gap-1 font-medium">
+                      <Clock className="h-3 w-3" />
+                      {meal.time}
+                    </span>
+                  </div>
+                  <CardTitle className="text-base font-bold text-[#172554] mt-2">
+                    {meal.name}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-2">
+                  <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-100 text-xs">
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-semibold">Calories</span>
+                      <strong className="text-slate-800">{meal.calories}</strong>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-slate-400 block text-[10px] uppercase font-semibold">Macronutrients</span>
+                      <strong className="text-[#2563EB]">{meal.macros}</strong>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          {/* Weekly Planner Schedule & Tips */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4">
+            <Card className="lg:col-span-2">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base font-bold text-[#172554] flex items-center gap-2">
+                  <Calendar className="h-4 w-4 text-[#2563EB]" />
+                  Weekly Nutrition Themes
+                </CardTitle>
+                <CardDescription className="text-xs">Balanced dietary variation across seven days</CardDescription>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="divide-y divide-slate-100 text-xs">
+                  {weeklyPlanner.map((item, idx) => (
+                    <div key={idx} className="p-3.5 px-6 flex items-center justify-between hover:bg-slate-50/50">
+                      <span className="font-semibold text-slate-800">{item.day}</span>
+                      <span className="text-slate-600">{item.theme}</span>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-slate-50/70 border-slate-200">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base font-bold text-[#172554] flex items-center gap-2">
+                  <Info className="h-4 w-4 text-[#14B8A6]" />
+                  Dietitian Recommendations
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ul className="space-y-3 text-xs text-slate-600">
+                  {recoveryTips.map((tip, i) => (
+                    <li key={i} className="flex items-start gap-2.5">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#14B8A6] mt-1.5 shrink-0" />
+                      <span>{tip}</span>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      ) : (
+        <Card className="py-12 border-dashed border-2 flex flex-col items-center justify-center text-center space-y-3 bg-white">
+          <Apple className="h-12 w-12 text-slate-300" />
+          <h4 className="text-base font-semibold text-slate-800">No diet plan generated yet</h4>
+          <p className="text-xs text-slate-500 max-w-sm">
+            Click "Generate Meal Plan" above to create an AI-powered personalized diet protocol.
+          </p>
+          <Button
+            onClick={getDietPlan}
+            disabled={loading}
+            variant="default"
+            size="sm"
+            className="text-xs font-semibold mt-2"
+          >
+            {loading ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-2" />}
+            Generate Plan Now
+          </Button>
+        </Card>
+      )}
     </div>
   );
 }

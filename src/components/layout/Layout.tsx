@@ -1,8 +1,25 @@
-import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Menu, X, Home, Sparkles, ShieldCheck, Calculator, Flame, User, LogOut, Utensils, Activity, BrainCircuit } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import {
+  LayoutDashboard,
+  User,
+  Calculator,
+  Dumbbell,
+  Apple,
+  Camera,
+  Activity,
+  MessageSquare,
+  TrendingUp,
+  Settings,
+  Bell,
+  LogOut,
+  Menu,
+  X,
+  ChevronDown,
+  Sparkles,
+  Flame,
+  ExternalLink
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -11,146 +28,321 @@ interface LayoutProps {
 }
 
 const navItems = [
-  { id: 'dashboard', label: 'Dashboard', icon: Home, path: '/dashboard' },
-  { id: 'scanner', label: 'Food Scanner', icon: Utensils, path: '/scanner' },
-  { id: 'pose', label: 'Live Form', icon: Activity, path: '/pose' },
-  { id: 'fitness', label: 'Fitness', icon: Calculator, path: '/fitness' },
-  { id: 'chat', label: 'AI Coach', icon: Sparkles, path: '/chat' },
-  { id: 'diet', label: 'Diet', icon: Utensils, path: '/diet' },
-  { id: 'tracker', label: 'Calories', icon: Flame, path: '/tracker' },
-  { id: 'profile', label: 'Profile', icon: User, path: '/profile' },
-  { id: 'ml', label: 'ML Lab', icon: BrainCircuit, path: '/ml' },
+  { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, path: '/dashboard' },
+  { id: 'profile', label: 'My Profile', icon: User, path: '/profile' },
+  { id: 'bmi', label: 'BMI & Metabolic', icon: Calculator, path: '/fitness' },
+  { id: 'workout', label: 'Workout Planner', icon: Dumbbell, path: '/workouts' },
+  { id: 'diet', label: 'Diet Planner', icon: Apple, path: '/diet' },
+  { id: 'scanner', label: 'Food Scanner', icon: Camera, path: '/scanner' },
+  { id: 'pose', label: 'Exercise Scanner', icon: Activity, path: '/pose' },
+  { id: 'chat', label: 'AI Fitness Coach', icon: MessageSquare, path: '/chat' },
+  { id: 'tracker', label: 'Progress Tracker', icon: TrendingUp, path: '/tracker' },
+  { id: 'settings', label: 'Settings', icon: Settings, path: '/profile' },
 ];
 
 export default function Layout({ children }: LayoutProps) {
-  const [isMenuOpen, setIsMenuOpen] = React.useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+
+  // Retrieve user info
+  const storedUser = localStorage.getItem('user');
+  const user = storedUser ? JSON.parse(storedUser) : null;
+  const userName = user?.displayName || user?.firstName || (user?.email ? user.email.split('@')[0] : 'Fitness Pro');
+  const userEmail = user?.email || 'user@flexai.com';
 
   const handleLogout = () => {
     localStorage.removeItem('user');
     localStorage.removeItem('token');
     window.dispatchEvent(new Event('auth-change'));
     navigate('/');
-    toast.info("Neural Link Severed. Telemetry reset.");
+    toast.success("Successfully logged out");
   };
 
-  const activeTab = navItems.find(item => location.pathname === item.path)?.id || 'dashboard';
+  const getPageTitle = () => {
+    const path = location.pathname;
+    if (path.startsWith('/dashboard')) return 'Dashboard Overview';
+    if (path.startsWith('/profile')) return 'My Profile & Settings';
+    if (path.startsWith('/fitness')) return 'BMI & Metabolic Calculator';
+    if (path.startsWith('/workouts')) return 'Workout Planner';
+    if (path.startsWith('/diet')) return 'Personalized Diet Planner';
+    if (path.startsWith('/scanner')) return 'AI Food Scanner';
+    if (path.startsWith('/pose')) return 'Exercise Scanner (Live Pose)';
+    if (path.startsWith('/chat')) return 'AI Fitness Coach';
+    if (path.startsWith('/tracker')) return 'Progress & Metabolic Tracker';
+    if (path.startsWith('/ml')) return 'ML Algorithm Lab';
+    return 'FlexAI Fitness Dashboard';
+  };
+
+  const isNavActive = (item: typeof navItems[0]) => {
+    if (item.id === 'settings' && location.pathname === '/profile') return false;
+    return location.pathname === item.path;
+  };
 
   return (
-    <div className="min-h-screen bg-black text-white font-sans selection:bg-primary selection:text-black grid-bg">
-      {/* Decorative Blur Backgrounds */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="absolute top-[10%] left-[10%] w-[30%] h-[30%] bg-primary/5 blur-[120px] rounded-full" />
-        <div className="absolute bottom-[10%] right-[10%] w-[30%] h-[30%] bg-blue-900/5 blur-[120px] rounded-full" />
-      </div>
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col md:flex-row text-slate-800 font-sans antialiased selection:bg-[#2563EB]/15 selection:text-[#172554]">
+      {/* ─────────────────────────────────────────────────────────────
+          SIDEBAR NAVIGATION (Desktop)
+         ───────────────────────────────────────────────────────────── */}
+      <aside className="hidden md:flex flex-col w-64 border-r border-slate-200/80 bg-white min-h-screen sticky top-0 z-30 shrink-0">
+        {/* Brand Header */}
+        <div className="h-16 flex items-center px-6 border-b border-slate-100">
+          <Link to="/dashboard" className="flex items-center gap-3 group">
+            <div className="h-9 w-9 rounded-lg bg-[#172554] flex items-center justify-center text-white shadow-xs group-hover:bg-[#1e3a8a] transition-colors">
+              <span className="font-extrabold text-base tracking-tight text-[#14B8A6]">F</span>
+              <span className="font-extrabold text-base tracking-tight text-white">X</span>
+            </div>
+            <div className="flex flex-col">
+              <div className="flex items-center gap-1.5">
+                <span className="font-bold text-lg text-[#172554] tracking-tight leading-none">FlexAI</span>
+                <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-full bg-blue-50 text-[#2563EB] border border-blue-100/60 leading-none">PRO</span>
+              </div>
+              <span className="text-[11px] text-slate-500 font-medium leading-tight">Intelligent Fitness</span>
+            </div>
+          </Link>
+        </div>
 
-      {/* Sidebar - Desktop */}
-      <aside className="fixed left-0 top-0 hidden h-full w-24 flex-col items-center border-r border-white/5 bg-black/40 py-8 backdrop-blur-2xl md:flex z-50">
-        <Link to="/" className="mb-14 group">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary font-black text-3xl italic tracking-tighter text-black shadow-2xl neon-glow transition-transform group-hover:scale-110 active:scale-95">
-            F
+        {/* Navigation Links */}
+        <div className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+          <div className="px-3 pb-2 text-[11px] font-semibold tracking-wider uppercase text-slate-400">
+            Platform Menu
           </div>
-        </Link>
-        
-        <nav className="flex flex-1 flex-col gap-8">
-          {navItems.map((item) => (
-            <Link
-              key={item.id}
-              to={item.path}
-              className={cn(
-                "group relative flex h-14 w-14 items-center justify-center rounded-2xl transition-all duration-300",
-                activeTab === item.id ? "bg-primary/10 text-primary border border-primary/20 shadow-[0_0_20px_rgba(234,88,12,0.1)]" : "text-white/20 hover:bg-white/5 hover:text-white"
-              )}
-            >
-              <item.icon size={22} className={cn("transition-transform group-hover:scale-110", activeTab === item.id && "drop-shadow-[0_0_8px_rgba(234,88,12,0.8)]")} />
-              {activeTab === item.id && (
-                <motion.div
-                  layoutId="active-nav-indicator"
-                  className="absolute -left-0.5 h-10 w-1 rounded-r-full bg-primary shadow-[0_0_15px_rgba(234,88,12,1)]"
-                />
-              )}
-              {/* Tooltip */}
-              <div className="absolute left-20 px-4 py-2 bg-black/90 border border-white/10 text-[10px] uppercase font-black tracking-widest text-white rounded-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible translate-x-[-10px] group-hover:translate-x-0 transition-all whitespace-nowrap z-50 glass">
-                {item.label}
+          {navItems.map((item, idx) => {
+            const Icon = item.icon;
+            const active = isNavActive(item);
+            return (
+              <Link
+                key={item.id + idx}
+                to={item.path}
+                className={cn(
+                  "flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors duration-150",
+                  active
+                    ? "bg-[#172554] text-white shadow-xs font-semibold"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                )}
+              >
+                <Icon className={cn("h-4 w-4 shrink-0", active ? "text-[#14B8A6]" : "text-slate-400")} />
+                <span className="truncate">{item.label}</span>
+              </Link>
+            );
+          })}
+
+          <div className="pt-4 px-3 pb-2 text-[11px] font-semibold tracking-wider uppercase text-slate-400">
+            Advanced ML
+          </div>
+          <Link
+            to="/ml"
+            className={cn(
+              "flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors duration-150",
+              location.pathname === '/ml'
+                ? "bg-[#172554] text-white shadow-xs font-semibold"
+                : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+            )}
+          >
+            <Sparkles className={cn("h-4 w-4 shrink-0", location.pathname === '/ml' ? "text-[#14B8A6]" : "text-teal-600")} />
+            <span className="truncate">ML Model Lab</span>
+          </Link>
+        </div>
+
+        {/* User Card Bottom Sidebar */}
+        <div className="p-3 border-t border-slate-100 bg-slate-50/50">
+          <div className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-100 transition-colors">
+            <Link to="/profile" className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="h-8 w-8 rounded-full bg-[#172554] text-white font-semibold text-xs flex items-center justify-center shrink-0 border border-slate-200">
+                {userName.charAt(0).toUpperCase()}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-slate-900 truncate leading-none mb-1">{userName}</p>
+                <p className="text-[11px] text-slate-500 truncate leading-none">{userEmail}</p>
               </div>
             </Link>
-          ))}
-        </nav>
-
-        <button 
-          onClick={handleLogout}
-          className="mt-auto h-14 w-14 flex items-center justify-center rounded-2xl text-white/20 hover:bg-red-500/10 hover:text-red-500 transition-all group relative border border-transparent hover:border-red-500/20"
-        >
-          <LogOut size={22} />
-          <div className="absolute left-20 px-4 py-2 bg-black/90 border border-white/10 text-[10px] uppercase font-black tracking-widest text-red-500 rounded-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible translate-x-[-10px] group-hover:translate-x-0 transition-all whitespace-nowrap z-50 glass">
-            Sever Link
+            <button
+              onClick={handleLogout}
+              title="Log Out"
+              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-white rounded-md transition-colors"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
-        </button>
+        </div>
       </aside>
 
-      {/* Header - Mobile */}
-      <header className="fixed top-0 z-50 flex w-full items-center justify-between border-b border-white/5 bg-black/40 p-5 backdrop-blur-2xl md:hidden glass">
-        <Link to="/" className="flex items-center gap-4">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary font-black text-2xl italic tracking-tighter text-black shadow-lg">
-            F
-          </div>
-          <span className="font-black tracking-widest italic text-2xl uppercase text-white/90">FLEXAI</span>
-        </Link>
-        <Button variant="ghost" size="icon" className="h-12 w-12 rounded-2xl bg-white/5 border border-white/5" onClick={() => setIsMenuOpen(!isMenuOpen)}>
-          {isMenuOpen ? <X size={24} /> : <Menu size={24} />}
-        </Button>
-      </header>
+      {/* ─────────────────────────────────────────────────────────────
+          MAIN CONTENT AREA & TOPBAR
+         ───────────────────────────────────────────────────────────── */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
+        {/* Top Navigation Bar */}
+        <header className="h-16 bg-white border-b border-slate-200/80 px-4 md:px-8 flex items-center justify-between sticky top-0 z-20">
+          {/* Left: Mobile Toggle & Page Title */}
+          <div className="flex items-center gap-4">
+            <button
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="md:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+              aria-label="Toggle Navigation"
+            >
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
 
-      {/* Mobile Menu */}
-      <AnimatePresence>
-        {isMenuOpen && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed inset-0 z-40 bg-black/98 pt-24 md:hidden backdrop-blur-3xl"
-          >
-            <nav className="flex flex-col p-8 gap-4 h-full overflow-y-auto">
-              <div className="text-[10px] font-black uppercase text-white/20 tracking-[0.4em] mb-4 text-center">Neural Interface</div>
-              {navItems.map((item) => (
-                <Link
-                  key={item.id}
-                  to={item.path}
-                  onClick={() => setIsMenuOpen(false)}
-                  className={cn(
-                    "flex items-center gap-6 rounded-3xl p-5 text-xl font-black uppercase italic tracking-tighter transition-all relative overflow-hidden group",
-                    activeTab === item.id ? "bg-primary text-black shadow-2xl" : "bg-white/5 text-white/60 hover:bg-white/10"
-                  )}
-                >
-                  <item.icon size={28} />
-                  {item.label}
-                  {activeTab === item.id && (
-                    <motion.div className="absolute right-6 h-2 w-2 rounded-full bg-black/40 animate-pulse" />
-                  )}
-                </Link>
-              ))}
-              <div className="mt-auto pt-8 border-t border-white/5">
-                <button
-                  onClick={handleLogout}
-                  className="w-full flex items-center justify-center gap-6 rounded-3xl p-5 text-xl font-black uppercase italic tracking-tighter text-red-500 bg-red-500/5 hover:bg-red-500/10 border border-red-500/10 transition-all"
-                >
-                  <LogOut size={28} />
-                  Terminate Link
-                </button>
+            {/* Mobile Logo Branding */}
+            <div className="flex items-center gap-2 md:hidden">
+              <div className="h-7 w-7 rounded-md bg-[#172554] flex items-center justify-center text-white text-xs font-black">
+                <span className="text-[#14B8A6]">F</span>X
               </div>
-            </nav>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              <span className="font-bold text-slate-900 tracking-tight text-base">FlexAI</span>
+            </div>
 
-      {/* Main Content */}
-      <main className="md:pl-24 pt-28 md:pt-12 relative z-10">
-        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-10 lg:px-12">
+            {/* Desktop Page Title */}
+            <div className="hidden md:block">
+              <h1 className="text-lg font-semibold text-[#172554] tracking-tight">{getPageTitle()}</h1>
+            </div>
+          </div>
+
+          {/* Right: Actions, Notifications, Profile Menu */}
+          <div className="flex items-center gap-2 md:gap-3">
+            {/* Quick action button */}
+            <Link
+              to="/scanner"
+              className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-900 transition-colors"
+            >
+              <Camera className="h-3.5 w-3.5 text-teal-600" />
+              <span>Quick Scan</span>
+            </Link>
+
+            {/* Notifications Dropdown */}
+            <div className="relative">
+              <button
+                onClick={() => setNotificationsOpen(!notificationsOpen)}
+                className="relative p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+                title="Notifications"
+              >
+                <Bell className="h-5 w-5" />
+                <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#14B8A6] ring-2 ring-white" />
+              </button>
+
+              {notificationsOpen && (
+                <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-lg border border-slate-200 py-3 z-50">
+                  <div className="px-4 pb-2 border-b border-slate-100 flex items-center justify-between">
+                    <span className="font-semibold text-xs uppercase tracking-wider text-slate-500">Notifications</span>
+                    <span className="text-[11px] text-[#2563EB] font-medium cursor-pointer">Mark read</span>
+                  </div>
+                  <div className="divide-y divide-slate-100 text-xs">
+                    <div className="p-3 hover:bg-slate-50">
+                      <p className="font-semibold text-slate-800">Target Reached 🎉</p>
+                      <p className="text-slate-500 text-[11px] mt-0.5">Hydration and daily step targets achieved today.</p>
+                    </div>
+                    <div className="p-3 hover:bg-slate-50">
+                      <p className="font-semibold text-slate-800">AI Workout Ready</p>
+                      <p className="text-slate-500 text-[11px] mt-0.5">Your personalized weekly regimen has been updated.</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Profile Dropdown */}
+            <div className="relative">
+              <button
+                onClick={() => setUserDropdownOpen(!userDropdownOpen)}
+                className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+              >
+                <div className="h-8 w-8 rounded-full bg-[#172554] text-white font-semibold text-xs flex items-center justify-center">
+                  {userName.charAt(0).toUpperCase()}
+                </div>
+                <div className="hidden lg:block text-left">
+                  <span className="text-xs font-semibold text-slate-900 block leading-tight">{userName}</span>
+                  <span className="text-[10px] text-slate-400 font-medium block leading-tight">Member</span>
+                </div>
+                <ChevronDown className="h-3.5 w-3.5 text-slate-400 hidden lg:block" />
+              </button>
+
+              {userDropdownOpen && (
+                <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-lg border border-slate-200 py-2 z-50 text-xs">
+                  <div className="px-3.5 py-2 border-b border-slate-100">
+                    <p className="font-semibold text-slate-900">{userName}</p>
+                    <p className="text-slate-500 truncate">{userEmail}</p>
+                  </div>
+                  <Link
+                    to="/profile"
+                    onClick={() => setUserDropdownOpen(false)}
+                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 text-slate-700 font-medium"
+                  >
+                    <User className="h-4 w-4 text-slate-400" />
+                    My Profile
+                  </Link>
+                  <Link
+                    to="/tracker"
+                    onClick={() => setUserDropdownOpen(false)}
+                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 text-slate-700 font-medium"
+                  >
+                    <TrendingUp className="h-4 w-4 text-slate-400" />
+                    Progress & Stats
+                  </Link>
+                  <Link
+                    to="/chat"
+                    onClick={() => setUserDropdownOpen(false)}
+                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 text-slate-700 font-medium"
+                  >
+                    <MessageSquare className="h-4 w-4 text-slate-400" />
+                    AI Coach Chat
+                  </Link>
+                  <div className="border-t border-slate-100 my-1" />
+                  <button
+                    onClick={handleLogout}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-red-50 text-red-600 font-medium text-left"
+                  >
+                    <LogOut className="h-4 w-4 text-red-500" />
+                    Log Out
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* ─────────────────────────────────────────────────────────────
+            MOBILE NAVIGATION OVERLAY
+           ───────────────────────────────────────────────────────────── */}
+        {mobileMenuOpen && (
+          <div className="md:hidden bg-white border-b border-slate-200 px-4 py-3 space-y-1 shadow-lg z-30">
+            {navItems.map((item, idx) => {
+              const Icon = item.icon;
+              const active = isNavActive(item);
+              return (
+                <Link
+                  key={item.id + idx}
+                  to={item.path}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn(
+                    "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+                    active ? "bg-[#172554] text-white" : "text-slate-600 hover:bg-slate-50"
+                  )}
+                >
+                  <Icon className={cn("h-4 w-4", active ? "text-[#14B8A6]" : "text-slate-400")} />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+            <div className="pt-2 border-t border-slate-100">
+              <button
+                onClick={handleLogout}
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50"
+              >
+                <LogOut className="h-4 w-4 text-red-500" />
+                <span>Log Out</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ─────────────────────────────────────────────────────────────
+            MAIN OUTLET / CHILDREN
+           ───────────────────────────────────────────────────────────── */}
+        <main className="flex-1 p-4 md:p-8 max-w-7xl w-full mx-auto">
           {children}
-        </div>
-      </main>
+        </main>
+      </div>
     </div>
   );
 }
-

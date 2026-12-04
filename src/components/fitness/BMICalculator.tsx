@@ -1,44 +1,96 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Calculator, Scale, Ruler, Activity, TrendingUp, AlertCircle, Apple, Dumbbell, Loader2, BrainCircuit, Sparkles } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { cn } from '@/lib/utils';
-import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip } from 'recharts';
-import { predictBMI } from '@/services/mlApiService';
+import {
+  Calculator,
+  Scale,
+  Ruler,
+  Activity,
+  Heart,
+  TrendingUp,
+  AlertCircle,
+  Apple,
+  Dumbbell,
+  Loader2,
+  Sparkles,
+  Info,
+  CheckCircle2
+} from 'lucide-react';
 import { toast } from 'sonner';
-
+import { predictBMI } from '@/services/mlApiService';
 
 export default function BMICalculator() {
   const [weight, setWeight] = useState<string>('75');
   const [height, setHeight] = useState<string>('180');
   const [age, setAge] = useState<string>('25');
   const [gender, setGender] = useState<string>('Male');
-  const [bmi, setBmi] = useState<number | null>(null);
-  const [category, setCategory] = useState<string>('');
-  const [risk, setRisk] = useState<string>('');
-  const [calorieIntake, setCalorieIntake] = useState<number>(0);
+  const [activityLevel, setActivityLevel] = useState<string>('moderate');
+
+  const [bmi, setBmi] = useState<number | null>(23.1);
+  const [category, setCategory] = useState<string>('Normal / Healthy Weight');
+  const [risk, setRisk] = useState<string>('Low risk of weight-related health conditions');
+  const [bmr, setBmr] = useState<number>(1725);
+  const [tdee, setTdee] = useState<number>(2415);
+  const [calorieIntake, setCalorieIntake] = useState<number>(2415);
   const [loading, setLoading] = useState(false);
   const [modelUsed, setModelUsed] = useState(false);
-  const [bmiHistory, setBmiHistory] = useState<Array<{ day: string; bmi: number }>>([]); 
+  const [bmiHistory, setBmiHistory] = useState<Array<{ day: string; bmi: number }>>([]);
 
-  // Load BMI history from localStorage on mount
-  React.useEffect(() => {
-    const stored = localStorage.getItem('bmiHistory');
+  // Load profile from localStorage on mount if available
+  useEffect(() => {
+    const stored = localStorage.getItem('userProfile');
     if (stored) {
-      setBmiHistory(JSON.parse(stored));
+      try {
+        const p = JSON.parse(stored);
+        if (p.weight) setWeight(String(p.weight));
+        if (p.height) setHeight(String(p.height));
+        if (p.age) setAge(String(p.age));
+        if (p.gender) setGender(p.gender === 'female' ? 'Female' : 'Male');
+        if (p.activityLevel) setActivityLevel(p.activityLevel);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    const storedHistory = localStorage.getItem('bmiHistory');
+    if (storedHistory) {
+      try {
+        setBmiHistory(JSON.parse(storedHistory));
+      } catch (e) {
+        console.error(e);
+      }
     }
   }, []);
 
-  const calculateBMI = async () => {
+  const calculateBMIAndMetabolics = async () => {
     const w = parseFloat(weight);
     const h = parseFloat(height);
+    const a = parseFloat(age) || 25;
     if (!(w > 0 && h > 0)) {
-      toast.error('Enter valid weight and height.');
+      toast.error('Please enter valid numeric weight and height values.');
       return;
     }
+
+    // Standard clinical BMR: Mifflin-St Jeor
+    // Male: 10*w + 6.25*h - 5*a + 5
+    // Female: 10*w + 6.25*h - 5*a - 161
+    const baseBmr = Math.round(
+      10 * w + 6.25 * h - 5 * a + (gender === 'Male' ? 5 : -161)
+    );
+    setBmr(baseBmr);
+
+    const mults: Record<string, number> = {
+      sedentary: 1.2,
+      light: 1.375,
+      moderate: 1.55,
+      very_active: 1.725,
+      extra_active: 1.9,
+    };
+    const factor = mults[activityLevel] || 1.55;
+    const calculatedTdee = Math.round(baseBmr * factor);
+    setTdee(calculatedTdee);
 
     setLoading(true);
     try {
@@ -46,263 +98,281 @@ export default function BMICalculator() {
       setBmi(result.bmi_value);
       setCategory(result.category);
       setRisk(result.risk);
-      setCalorieIntake(result.calorie_intake);
+      setCalorieIntake(result.calorie_intake || calculatedTdee);
       setModelUsed(result.model_used);
-      // Persist to localStorage history (keep last 7)
-      const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+      // Persist to localStorage
+      const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
       const dayLabel = days[new Date().getDay()];
       const newEntry = { day: dayLabel, bmi: result.bmi_value, ts: Date.now() };
       const existing: any[] = JSON.parse(localStorage.getItem('bmiHistory') || '[]');
       const updated = [...existing, newEntry].slice(-7);
       localStorage.setItem('bmiHistory', JSON.stringify(updated));
       setBmiHistory(updated);
-      toast.success(result.model_used ? 'ML Model prediction complete.' : 'BMI calculated (fallback formula).');
+
+      toast.success(result.model_used ? 'BMI calculated via Trained ML Model' : 'BMI & Metabolic values computed.');
     } catch (error) {
-      // Fallback to local calculation if API is unreachable
-      console.warn('ML API unreachable, using local calculation:', error);
+      console.warn('ML API unreachable, using local fallback formulas:', error);
       const hm = h / 100;
-      const result = w / (hm * hm);
-      const roundedBmi = parseFloat(result.toFixed(1));
+      const rawBmi = w / (hm * hm);
+      const roundedBmi = parseFloat(rawBmi.toFixed(1));
       setBmi(roundedBmi);
       setModelUsed(false);
+      setCalorieIntake(calculatedTdee);
 
-      const bmr = 10 * w + 6.25 * h - 5 * parseInt(age) + (gender === 'Male' ? 5 : -161);
-      setCalorieIntake(Math.round(bmr * 1.55));
-
-      if (result < 18.5) {
+      if (rawBmi < 18.5) {
         setCategory('Underweight');
-        setRisk('High vulnerability to immune issues.');
-      } else if (result < 25) {
-        setCategory('Healthy');
-        setRisk('Low metabolic risk profile.');
-      } else if (result < 30) {
+        setRisk('Increased vulnerability to nutritional deficiencies');
+      } else if (rawBmi < 25) {
+        setCategory('Normal / Healthy');
+        setRisk('Optimal metabolic health index');
+      } else if (rawBmi < 30) {
         setCategory('Overweight');
-        setRisk('Increased hypertension risk.');
+        setRisk('Moderate cardiovascular risk');
       } else {
-        setCategory('Obese');
-        setRisk('High cardiovascular warning.');
+        setCategory('Obese Class I/II');
+        setRisk('High cardiovascular and metabolic risk profile');
       }
-      toast.warning('Using offline calculation — ML backend unavailable.');
+      toast.info('Calculated using standard clinical guidelines.');
     } finally {
       setLoading(false);
     }
   };
 
-  const getGaugePosition = () => {
-    if (!bmi) return 0;
-    const pos = ((bmi - 15) / (35 - 15)) * 100;
-    return Math.min(Math.max(pos, 0), 100);
+  const getBmiBadgeVariant = (val: number | null) => {
+    if (!val) return 'default';
+    if (val < 18.5) return 'warning';
+    if (val < 25) return 'success';
+    if (val < 30) return 'warning';
+    return 'destructive';
   };
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="glass-card lg:col-span-1">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-xl font-black italic uppercase">
-              <Calculator className="text-primary" />
-              BMI Intel
+      {/* Module Title */}
+      <div>
+        <h2 className="text-xl font-bold text-[#172554] tracking-tight">BMI & Metabolic Calculator</h2>
+        <p className="text-sm text-slate-500 mt-0.5">
+          Compute precise Body Mass Index, Basal Metabolic Rate (BMR), and Total Daily Energy Expenditure (TDEE).
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Input Form (5 cols) */}
+        <Card className="lg:col-span-5 shadow-xs border-slate-200">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-base font-bold text-[#172554] flex items-center gap-2">
+              <Calculator size={18} className="text-[#2563EB]" /> Biometric Inputs
             </CardTitle>
-            <CardDescription className="text-white/40 flex items-center gap-2">
-              Neural biometric assessment
-              <Badge className="bg-purple-500/10 text-purple-400 border-purple-500/20 text-[8px] font-black uppercase tracking-wider px-2 py-0.5">
-                <BrainCircuit size={10} className="mr-1" />
-                ML Powered
-              </Badge>
+            <CardDescription>
+              Enter accurate physical measurements to derive metabolic rates.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="space-y-2">
-              <label className="text-[10px] font-black uppercase tracking-widest text-white/30">Gender</label>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  onClick={() => setGender('Male')}
-                  className={cn(
-                    "h-12 rounded-xl font-black uppercase text-sm transition-all border",
-                    gender === 'Male'
-                      ? "bg-primary/20 border-primary/40 text-primary"
-                      : "glass border-white/5 text-white/40 hover:border-white/20"
-                  )}
-                >
-                  Male
-                </button>
-                <button
-                  onClick={() => setGender('Female')}
-                  className={cn(
-                    "h-12 rounded-xl font-black uppercase text-sm transition-all border",
-                    gender === 'Female'
-                      ? "bg-pink-500/20 border-pink-500/40 text-pink-400"
-                      : "glass border-white/5 text-white/40 hover:border-white/20"
-                  )}
-                >
-                  Female
-                </button>
+          <CardContent className="space-y-4">
+            {/* Gender Toggle */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">Biological Gender</label>
+              <div className="grid grid-cols-2 gap-2">
+                {['Male', 'Female'].map(g => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setGender(g)}
+                    className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-all ${
+                      gender === g
+                        ? 'bg-[#172554] text-white border-[#172554] shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {g}
+                  </button>
+                ))}
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-[10px] font-black uppercase tracking-widest text-white/30">Weight (kg)</label>
-                <div className="relative">
-                  <Scale size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-primary/50" />
-                  <Input value={weight} onChange={(e) => setWeight(e.target.value)} className="pl-10 h-12 glass border-white/5 rounded-xl text-lg font-bold" type="number" />
-                </div>
+
+            {/* Age & Weight Inputs */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">Age (years)</label>
+                <Input
+                  type="number"
+                  value={age}
+                  onChange={e => setAge(e.target.value)}
+                  placeholder="25"
+                  min="10"
+                  max="100"
+                />
               </div>
-              <div className="space-y-2">
-                <label className="text-[10px] font-black uppercase tracking-widest text-white/30">Height (cm)</label>
-                <div className="relative">
-                  <Ruler size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-primary/50" />
-                  <Input value={height} onChange={(e) => setHeight(e.target.value)} className="pl-10 h-12 glass border-white/5 rounded-xl text-lg font-bold" type="number" />
-                </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">Weight (kg)</label>
+                <Input
+                  type="number"
+                  value={weight}
+                  onChange={e => setWeight(e.target.value)}
+                  placeholder="75"
+                  step="0.5"
+                />
               </div>
             </div>
-            <div className="space-y-2">
-              <label className="text-[10px] font-black uppercase tracking-widest text-white/30">Age (years)</label>
-              <div className="relative">
-                <Activity size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-primary/50" />
-                <Input value={age} onChange={(e) => setAge(e.target.value)} className="pl-10 h-12 glass border-white/5 rounded-xl text-lg font-bold" type="number" />
-              </div>
+
+            {/* Height Input */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">Height (cm)</label>
+              <Input
+                type="number"
+                value={height}
+                onChange={e => setHeight(e.target.value)}
+                placeholder="180"
+              />
             </div>
+
+            {/* Activity Level */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">Physical Activity Factor</label>
+              <select
+                value={activityLevel}
+                onChange={e => setActivityLevel(e.target.value)}
+                className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              >
+                <option value="sedentary">Sedentary (Little or no exercise)</option>
+                <option value="light">Lightly Active (1-3 days/week)</option>
+                <option value="moderate">Moderately Active (3-5 days/week)</option>
+                <option value="very_active">Very Active (6-7 days/week)</option>
+                <option value="extra_active">Extra Active (Intense training / labor)</option>
+              </select>
+            </div>
+
             <Button
-              onClick={calculateBMI}
+              onClick={calculateBMIAndMetabolics}
               disabled={loading}
-              className="w-full h-14 bg-primary hover:bg-primary/90 text-black font-black uppercase italic rounded-2xl neon-glow"
+              className="w-full bg-[#172554] hover:bg-[#1e3a8a] text-white font-semibold h-10 mt-2"
             >
               {loading ? (
                 <>
-                  <Loader2 className="animate-spin mr-2" size={20} />
-                  Analyzing...
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Calculating...
                 </>
               ) : (
-                <>
-                  <Sparkles size={20} className="mr-2" />
-                  Engage Neural Scan
-                </>
+                'Calculate BMI & Metabolic Targets'
               )}
             </Button>
           </CardContent>
         </Card>
 
-        <div className="lg:col-span-2 space-y-6">
-          <AnimatePresence mode="wait">
-            {bmi ? (
-              <motion.div
-                key="result"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className="grid gap-6 md:grid-cols-2"
-              >
-                <Card className="glass-card shadow-2xl overflow-hidden relative group">
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-primary/10 blur-[60px] -z-10" />
-                  <CardContent className="p-8">
-                    <div className="text-center">
-                      <div className="text-[10px] font-black uppercase tracking-[0.3em] text-white/30 mb-2">Neural Score</div>
-                      <div className="text-8xl font-black text-white italic tracking-tighter">{bmi}</div>
-                      <Badge className={cn(
-                        "mt-4 text-xs font-black uppercase px-6 py-2 rounded-full",
-                        category === 'Healthy' ? "bg-green-500/20 text-green-500" : "bg-orange-500/20 text-orange-500"
-                      )}>
-                        {category} Range
-                      </Badge>
-                      {modelUsed && (
-                        <div className="mt-3">
-                          <Badge className="bg-purple-500/10 text-purple-400 border-purple-500/20 text-[8px] font-black uppercase tracking-wider px-3 py-1">
-                            <BrainCircuit size={10} className="mr-1" />
-                            ML Model Prediction
-                          </Badge>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mt-12 space-y-2">
-                      <div className="flex justify-between text-[10px] font-black text-white/20 uppercase">
-                        <span>Under</span>
-                        <span>Normal</span>
-                        <span>Over</span>
-                        <span>Obese</span>
-                      </div>
-                      <div className="h-3 w-full bg-white/5 rounded-full relative overflow-hidden">
-                        <div className="absolute inset-0 bg-gradient-to-r from-blue-500 via-green-500 via-yellow-500 to-red-500 opacity-20" />
-                        <motion.div 
-                          className="absolute h-full w-1.5 bg-white shadow-[0_0_10px_white] z-10"
-                          initial={{ left: 0 }}
-                          animate={{ left: `${getGaugePosition()}%` }}
-                        />
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                <div className="space-y-6">
-                  <Card className="glass-card p-6">
-                    <div className="flex items-center gap-3">
-                      <div className="p-3 rounded-xl bg-orange-600/10 text-primary">
-                        <AlertCircle size={24} />
-                      </div>
-                      <div>
-                        <div className="text-[10px] font-black uppercase tracking-widest text-white/30">Health Risk Prediction</div>
-                        <div className="font-bold text-sm">{risk}</div>
-                      </div>
-                    </div>
-                  </Card>
-                  <Card className="glass-card p-6">
-                    <div className="flex items-center gap-3">
-                      <div className="p-3 rounded-xl bg-blue-600/10 text-blue-500">
-                        <Apple size={24} />
-                      </div>
-                      <div>
-                        <div className="text-[10px] font-black uppercase tracking-widest text-white/30">Target Daily Fuel</div>
-                        <div className="font-bold text-xl">{calorieIntake} <span className="text-xs text-white/40">KCAL</span></div>
-                      </div>
-                    </div>
-                  </Card>
-                  <Card className="glass-card p-6 border-primary/20 bg-primary/5">
-                    <div className="flex items-center gap-3">
-                      <div className="p-3 rounded-xl bg-orange-600/10 text-primary">
-                        <Dumbbell size={24} />
-                      </div>
-                      <div>
-                        <div className="text-[10px] font-black uppercase tracking-widest text-primary/60">Optimizer Note</div>
-                        <div className="text-sm font-medium">Focus on {bmi > 25 ? 'Steady Cardio' : 'Heavy Compounds'}</div>
-                      </div>
-                    </div>
-                  </Card>
+        {/* Results Output (7 cols) */}
+        <div className="lg:col-span-7 space-y-4">
+          {/* Top 3 Metric Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* BMI Card */}
+            <Card className="shadow-xs border-slate-200 bg-white">
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">BMI</span>
+                  <Activity size={16} className="text-[#2563EB]" />
                 </div>
-              </motion.div>
-            ) : (
-              <Card className="glass-card h-[400px] flex items-center justify-center border-dashed text-center p-12">
-                <div>
-                  <TrendingUp size={48} className="mx-auto text-white/10 mb-6" />
-                  <h3 className="text-2xl font-bold text-white/20 uppercase italic">Awaiting Telemetry Data</h3>
-                  <p className="text-white/10 mt-2">Enter your dimensions to start historical tracking</p>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-2xl font-extrabold text-[#172554]">
+                    {bmi ? bmi.toFixed(1) : '—'}
+                  </span>
+                  <Badge variant={getBmiBadgeVariant(bmi)} className="text-[10px] py-0">
+                    {category.split(' ')[0]}
+                  </Badge>
                 </div>
-              </Card>
-            )}
-          </AnimatePresence>
+                <p className="text-[11px] text-slate-500 mt-1">Normal: 18.5 – 24.9</p>
+              </CardContent>
+            </Card>
+
+            {/* BMR Card */}
+            <Card className="shadow-xs border-slate-200 bg-white">
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">BMR</span>
+                  <Heart size={16} className="text-rose-500" />
+                </div>
+                <div className="mt-2 flex items-baseline gap-1">
+                  <span className="text-2xl font-extrabold text-[#172554]">{bmr}</span>
+                  <span className="text-xs text-slate-500 font-medium">kcal/day</span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">Basal resting rate</p>
+              </CardContent>
+            </Card>
+
+            {/* TDEE Card */}
+            <Card className="shadow-xs border-slate-200 bg-white">
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">TDEE</span>
+                  <Sparkles size={16} className="text-[#14B8A6]" />
+                </div>
+                <div className="mt-2 flex items-baseline gap-1">
+                  <span className="text-2xl font-extrabold text-[#172554]">{tdee}</span>
+                  <span className="text-xs text-slate-500 font-medium">kcal/day</span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">Maintenance burn</p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Diagnostic & Recommendation Card */}
+          <Card className="shadow-xs border-slate-200">
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-sm font-bold text-[#172554]">Clinical Diagnostic & Health Risk</CardTitle>
+                {modelUsed && (
+                  <Badge variant="accent" className="text-[10px]">
+                    Validated with Trained ML Model
+                  </Badge>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-100 space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-800">Classification:</span>
+                  <span className="text-xs font-semibold text-[#2563EB]">{category}</span>
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">{risk}</p>
+              </div>
+
+              {/* BMI Scale Guide */}
+              <div className="space-y-2">
+                <div className="flex justify-between text-[11px] font-semibold text-slate-500">
+                  <span>Underweight (&lt;18.5)</span>
+                  <span>Normal (18.5-24.9)</span>
+                  <span>Overweight (25-29.9)</span>
+                  <span>Obese (30+)</span>
+                </div>
+                <div className="grid grid-cols-4 h-2.5 rounded-full overflow-hidden gap-0.5">
+                  <div className="bg-amber-400" />
+                  <div className="bg-emerald-500" />
+                  <div className="bg-orange-400" />
+                  <div className="bg-rose-500" />
+                </div>
+              </div>
+
+              {/* Actionable Calorie Targets */}
+              <div className="border-t border-slate-100 pt-3">
+                <p className="text-xs font-bold text-slate-800 mb-2">Adjusted Calorie Targets by Goal</p>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="p-2.5 rounded-lg border border-slate-200 bg-white">
+                    <p className="text-[11px] text-slate-500 font-medium">Fat Loss (-500 kcal)</p>
+                    <p className="text-sm font-extrabold text-[#172554] mt-0.5">{Math.max(tdee - 500, 1200)} kcal</p>
+                  </div>
+                  <div className="p-2.5 rounded-lg border border-blue-200 bg-blue-50/40">
+                    <p className="text-[11px] text-[#2563EB] font-medium">Maintenance</p>
+                    <p className="text-sm font-extrabold text-[#2563EB] mt-0.5">{tdee} kcal</p>
+                  </div>
+                  <div className="p-2.5 rounded-lg border border-slate-200 bg-white">
+                    <p className="text-[11px] text-slate-500 font-medium">Muscle Gain (+350 kcal)</p>
+                    <p className="text-sm font-extrabold text-[#172554] mt-0.5">{tdee + 350} kcal</p>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       </div>
-
-      <Card className="glass-card p-8">
-        <div className="flex items-center justify-between mb-8">
-           <h3 className="text-xl font-black italic uppercase tracking-tighter">BMI Delta History</h3>
-           <Badge variant="outline" className="border-white/5 glass">
-             {bmiHistory.length > 0 ? `${bmiHistory.length} Records` : 'No Data Yet'}
-           </Badge>
-        </div>
-        <div className="h-[250px] w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={bmiHistory.length > 0 ? bmiHistory : [{day:'—',bmi:0}]}>
-              <XAxis dataKey="day" stroke="#ffffff20" fontSize={10} tickLine={false} axisLine={false} />
-              <YAxis domain={[20, 30]} hide />
-              <Tooltip 
-                contentStyle={{ backgroundColor: '#000', border: '1px solid #ffffff10', borderRadius: '12px' }}
-                itemStyle={{ color: '#ea580c', fontWeight: 'bold' }}
-              />
-              <Line type="monotone" dataKey="bmi" stroke="#ea580c" strokeWidth={4} dot={{ r: 4, fill: '#ea580c' }} activeDot={{ r: 8 }} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      </Card>
     </div>
   );
 }

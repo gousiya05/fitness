@@ -1,25 +1,39 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Bot, Send, User, Sparkles, Loader2, Dumbbell, Apple, Info } from 'lucide-react';
+import {
+  Send,
+  Sparkles,
+  Loader2,
+  Dumbbell,
+  Apple,
+  Info,
+  Bot,
+  User,
+  Activity,
+  Flame,
+  CheckCircle2
+} from 'lucide-react';
 import { generateContent } from '@/services/geminiService';
-import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
 
 interface Message {
   role: 'user' | 'assistant';
   content: string;
   type?: 'text' | 'workout' | 'nutrition';
+  timestamp?: string;
 }
 
 export default function Chatbot() {
   const [messages, setMessages] = useState<Message[]>([
-    { 
-      role: 'assistant', 
-      content: "Hello! I'm your FlexAI assistant. Ask me anything about workouts, nutrition, or recovery. How can I help you crush your goals today?",
-      type: 'text'
+    {
+      role: 'assistant',
+      content: "Hello! I am your FlexAI Fitness Coach. I can help you design workouts, evaluate your macro targets, suggest meal timing, or optimize recovery protocols. What's on your mind today?",
+      type: 'text',
+      timestamp: 'Just now'
     }
   ]);
   const [input, setInput] = useState('');
@@ -30,128 +44,187 @@ export default function Chatbot() {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, loading]);
 
-  const handleSend = async () => {
-    if (!input.trim() || loading) return;
+  const handleSend = async (messageText?: string) => {
+    const textToSend = messageText || input;
+    if (!textToSend.trim() || loading) return;
 
-    const userMessage: Message = { role: 'user', content: input };
+    const currentTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const userMessage: Message = { role: 'user', content: textToSend, timestamp: currentTime };
     setMessages(prev => [...prev, userMessage]);
     setInput('');
     setLoading(true);
 
     try {
-      const prompt = `User asks: ${input}. Provide a helpful, professional, and motivating fitness/nutrition response. Keep it concise. If you suggest exercises or food, be specific. Return your response as a JSON object with two fields: "content" (the string response) and "type" (one of "text", "workout", "nutrition").`;
-      const systemInstruction = "You are FlexAI, an advanced AI Fitness Coach. You are expert in biomechanics, nutrition, and sports psychology. You are motivating, technical but accessible.";
-      
+      const prompt = `User asks: ${textToSend}. Provide a helpful, clean, professional, and scientifically sound fitness/nutrition response. Keep formatting clean with bullet points where appropriate. Return your response strictly as a JSON object with two fields: "content" (the response text) and "type" (one of "text", "workout", "nutrition").`;
+      const systemInstruction = "You are FlexAI, a world-class AI Fitness & Performance Coach. You speak professionally, clearly, and concisely.";
+
       const response = await generateContent(prompt, systemInstruction);
-      setMessages(prev => [...prev, { role: 'assistant', content: response.content, type: response.type }]);
-    } catch (error) {
-      setMessages(prev => [...prev, { role: 'assistant', content: "I'm having trouble connecting to my neural network. Please try again in a moment.", type: 'text' }]);
+      setMessages(prev => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: response.content,
+          type: response.type,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }
+      ]);
+    } catch (error: any) {
+      setMessages(prev => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: "I am having difficulty communicating with the neural service right now. Please ensure your Gemini API configuration is active.",
+          type: 'text',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }
+      ]);
     } finally {
       setLoading(false);
     }
   };
 
   const suggestions = [
-    { label: "Ab workout?", icon: Dumbbell },
-    { label: "High protein snacks", icon: Apple },
-    { label: "What is BMI?", icon: Info },
+    { label: "High protein meal ideas", query: "Can you give me 3 high protein meal ideas with calories & macros?", icon: Apple },
+    { label: "Optimal rest between sets", query: "What is the optimal rest time between heavy compound sets versus hypertrophy sets?", icon: Dumbbell },
+    { label: "How to calculate BMR & TDEE?", query: "How are BMR and TDEE calculated, and how do they determine my surplus or deficit?", icon: Activity },
+    { label: "Post-workout recovery protocol", query: "What should I eat and do within the first 2 hours after an intense lifting session?", icon: Flame },
   ];
 
   return (
-    <div className="flex flex-col h-[calc(100vh-12rem)] max-w-4xl mx-auto">
-      <Card className="flex-1 flex flex-col border-white/5 bg-white/5 backdrop-blur-xl overflow-hidden rounded-[2rem]">
-        <CardHeader className="border-b border-white/5 bg-white/5 py-4">
+    <div className="max-w-4xl mx-auto space-y-4 pb-12">
+      {/* Header card */}
+      <Card className="border border-slate-200/80 shadow-xs">
+        <CardHeader className="py-4 px-6 border-b border-slate-100 flex flex-row items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-orange-600 flex items-center justify-center text-white shadow-[0_0_20px_rgba(234,88,12,0.3)]">
-              <Bot size={24} />
+            <div className="h-10 w-10 rounded-xl bg-[#172554] text-white flex items-center justify-center shadow-xs">
+              <Bot className="h-5 w-5 text-[#14B8A6]" />
             </div>
             <div>
-              <CardTitle className="text-lg">FlexAI Coach</CardTitle>
-              <div className="flex items-center gap-1.5 text-[10px] text-green-500 uppercase font-black tracking-widest">
-                <div className="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
-                Live Neural Link
-              </div>
+              <CardTitle className="text-base font-bold text-[#172554] flex items-center gap-2">
+                FlexAI Fitness Coach
+                <Badge variant="accent" className="text-[10px] py-0 px-2">Online</Badge>
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                AI sports science & nutrition consultation
+              </CardDescription>
             </div>
           </div>
+          <span className="text-[11px] text-slate-400 hidden sm:inline">Powered by Gemini AI</span>
         </CardHeader>
-        
-        <ScrollArea className="flex-1 p-6" ref={scrollRef}>
-          <div className="space-y-6">
-            <AnimatePresence>
-              {messages.map((m, i) => (
-                <motion.div
-                  key={i}
-                  initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  className={cn(
-                    "flex gap-4 max-w-[85%]",
-                    m.role === 'user' ? "ml-auto flex-row-reverse" : ""
-                  )}
-                >
-                  <div className={cn(
-                    "h-8 w-8 rounded-lg flex items-center justify-center shrink-0",
-                    m.role === 'assistant' ? "bg-orange-600/20 text-orange-500" : "bg-white/10 text-white/40"
-                  )}>
-                    {m.role === 'assistant' ? <Bot size={16} /> : <User size={16} />}
-                  </div>
-                  <div className={cn(
-                    "p-4 rounded-2xl text-sm leading-relaxed",
-                    m.role === 'assistant' 
-                      ? "bg-white/5 border border-white/10 text-white/90" 
-                      : "bg-orange-600 text-white font-medium"
-                  )}>
-                    {m.content}
-                    {m.type === 'workout' && <div className="mt-2 text-[10px] font-bold text-orange-500 flex items-center gap-1 uppercase tracking-widest"><Dumbbell size={10} /> Workout Suggestion</div>}
-                    {m.type === 'nutrition' && <div className="mt-2 text-[10px] font-bold text-green-500 flex items-center gap-1 uppercase tracking-widest"><Apple size={10} /> Nutrition Insight</div>}
-                  </div>
-                </motion.div>
-              ))}
-              {loading && (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-4">
-                  <div className="h-8 w-8 rounded-lg bg-orange-600/20 text-orange-500 flex items-center justify-center">
-                    <Loader2 size={16} className="animate-spin" />
-                  </div>
-                  <div className="p-4 rounded-2xl bg-white/5 border border-white/10 italic text-white/40 text-xs">
-                    Thinking...
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </ScrollArea>
 
-        <div className="p-6 border-t border-white/5 space-y-4">
-          <div className="flex gap-2 mb-2">
-            {suggestions.map(s => (
-              <button
-                key={s.label}
-                onClick={() => setInput(s.label)}
-                className="px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-bold text-white/40 hover:text-orange-500 hover:border-orange-500/50 transition-all flex items-center gap-1.5 uppercase tracking-widest"
+        {/* Message Thread Area */}
+        <div className="h-[480px] p-6 overflow-y-auto space-y-4 bg-slate-50/40" ref={scrollRef}>
+          {messages.map((msg, index) => (
+            <div
+              key={index}
+              className={cn(
+                "flex items-start gap-3 text-sm",
+                msg.role === 'user' ? "flex-row-reverse" : "flex-row"
+              )}
+            >
+              {/* Avatar */}
+              <div
+                className={cn(
+                  "h-8 w-8 rounded-full flex items-center justify-center shrink-0 text-xs font-bold",
+                  msg.role === 'user'
+                    ? "bg-[#2563EB] text-white"
+                    : "bg-[#172554] text-[#14B8A6]"
+                )}
               >
-                <s.icon size={12} />
-                {s.label}
-              </button>
-            ))}
+                {msg.role === 'user' ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+              </div>
+
+              {/* Message Bubble */}
+              <div
+                className={cn(
+                  "max-w-[80%] rounded-2xl px-4 py-3 shadow-xs space-y-1.5",
+                  msg.role === 'user'
+                    ? "bg-[#2563EB] text-white rounded-tr-xs"
+                    : "bg-white text-slate-800 border border-slate-200/80 rounded-tl-xs"
+                )}
+              >
+                <div className="flex items-center justify-between gap-4 text-[10px]">
+                  <span className={cn("font-semibold", msg.role === 'user' ? "text-blue-100" : "text-slate-500")}>
+                    {msg.role === 'user' ? 'You' : 'FlexAI Coach'}
+                  </span>
+                  <span className={cn(msg.role === 'user' ? "text-blue-200" : "text-slate-400")}>
+                    {msg.timestamp}
+                  </span>
+                </div>
+                <div className="text-xs sm:text-sm whitespace-pre-wrap leading-relaxed">
+                  {msg.content}
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {/* Loading Indicator */}
+          {loading && (
+            <div className="flex items-start gap-3">
+              <div className="h-8 w-8 rounded-full bg-[#172554] text-[#14B8A6] flex items-center justify-center shrink-0">
+                <Bot className="h-4 w-4" />
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl rounded-tl-xs px-4 py-3 shadow-xs flex items-center gap-2 text-xs text-slate-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563EB]" />
+                <span>Coach is thinking...</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Suggested Questions Pills */}
+        <div className="p-3 bg-white border-t border-slate-100">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0 pl-1">
+              Suggested:
+            </span>
+            {suggestions.map((s, idx) => {
+              const Icon = s.icon;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => handleSend(s.query)}
+                  disabled={loading}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium shrink-0 transition-colors cursor-pointer"
+                >
+                  <Icon className="h-3 w-3 text-slate-500" />
+                  <span>{s.label}</span>
+                </button>
+              );
+            })}
           </div>
-          <div className="relative">
+        </div>
+
+        {/* Chat Input Bar */}
+        <div className="p-4 bg-white border-t border-slate-200/80">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSend();
+            }}
+            className="flex items-center gap-3"
+          >
             <Input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-              placeholder="Ask anything..."
-              className="h-14 pl-6 pr-16 bg-black/40 border-white/10 rounded-2xl focus-visible:ring-orange-600"
+              placeholder="Ask anything about training, diet, or recovery..."
+              disabled={loading}
+              className="flex-1 text-sm bg-slate-50/50"
             />
-            <Button 
-              onClick={handleSend}
+            <Button
+              type="submit"
               disabled={loading || !input.trim()}
-              className="absolute right-2 top-2 h-10 w-10 bg-orange-600 hover:bg-orange-700 rounded-xl"
-              size="icon"
+              variant="default"
+              size="default"
+              className="px-5 font-semibold shrink-0"
             >
-              <Send size={18} />
+              <Send className="h-4 w-4 mr-1.5" />
+              Send
             </Button>
-          </div>
+          </form>
         </div>
       </Card>
     </div>

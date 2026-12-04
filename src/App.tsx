@@ -61,14 +61,8 @@ export default function App() {
           <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/scanner"   element={<ProtectedRoute><FoodScanner /></ProtectedRoute>} />
           <Route path="/pose"      element={<ProtectedRoute><PoseDetector /></ProtectedRoute>} />
-          <Route path="/fitness"   element={
-            <ProtectedRoute>
-              <div className="space-y-12">
-                <BMICalculator />
-                <WorkoutRecommendations />
-              </div>
-            </ProtectedRoute>
-          } />
+          <Route path="/fitness"   element={<ProtectedRoute><BMICalculator /></ProtectedRoute>} />
+          <Route path="/workouts"  element={<ProtectedRoute><WorkoutRecommendations /></ProtectedRoute>} />
           <Route path="/chat"    element={<ProtectedRoute><Chatbot /></ProtectedRoute>} />
           <Route path="/diet"    element={<ProtectedRoute><Diet /></ProtectedRoute>} />
           <Route path="/tracker" element={<ProtectedRoute><CalorieTracker /></ProtectedRoute>} />

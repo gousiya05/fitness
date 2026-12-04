@@ -2,27 +2,26 @@ import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { 
-  Loader2, 
-  Sparkles, 
-  Dumbbell, 
-  Calendar, 
-  Target, 
-  Clock, 
-  BrainCircuit, 
+import {
+  Loader2,
+  Sparkles,
+  Dumbbell,
+  Calendar,
+  Target,
+  Clock,
   Activity,
-  Trophy,
-  Zap,
-  Info,
-  Timer
+  CheckCircle2,
+  Flame,
+  AlertCircle,
+  BrainCircuit,
+  RefreshCw,
+  ShieldCheck
 } from 'lucide-react';
 import { generateContent } from '@/services/geminiService';
 import { recommendWorkout, type WorkoutResponse } from '@/services/mlApiService';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { motion, AnimatePresence } from 'motion/react';
-import { UserProfile, BodyMetrics } from '@/types';
-import { calculateMetrics } from '@/lib/fitnessUtils';
+import { UserProfile } from '@/types';
 
 interface WorkoutPlan {
   recommendation: string;
@@ -45,396 +44,535 @@ interface WorkoutPlan {
 }
 
 export default function WorkoutRecommendations() {
-  const [loading, setLoading] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
   const [mlLoading, setMlLoading] = useState(false);
+  const [savingLog, setSavingLog] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [metrics, setMetrics] = useState<BodyMetrics | null>(null);
-  const [plan, setPlan] = useState<WorkoutPlan | null>(null);
+  const [aiPlan, setAiPlan] = useState<WorkoutPlan | null>(null);
   const [mlPlan, setMlPlan] = useState<WorkoutResponse | null>(null);
   const [activeTab, setActiveTab] = useState<'ml' | 'ai'>('ml');
+  const [serviceError, setServiceError] = useState<string | null>(null);
 
-  const exercises = activeTab === 'ml' && mlPlan
-    ? mlPlan.exercises
-    : plan?.exercises ?? [];
-  const weeklySchedule = activeTab === 'ml' && mlPlan
-    ? mlPlan.weekly_plan
-    : plan?.weekly_schedule ?? [];
-  const recoverySuggestions = plan?.recovery_suggestions ?? [];
+  const [selectedGoal, setSelectedGoal] = useState<'weight_loss' | 'muscle_gain' | 'maintenance'>('muscle_gain');
+  const [selectedLevel, setSelectedLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate');
+  const [completedExercises, setCompletedExercises] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const stored = localStorage.getItem('userProfile');
     if (stored) {
-      const p = JSON.parse(stored) as UserProfile;
-      setProfile(p);
-      setMetrics(calculateMetrics(p));
+      try {
+        const p = JSON.parse(stored) as UserProfile;
+        setProfile(p);
+        if (p.fitnessGoal) setSelectedGoal(p.fitnessGoal);
+        if (p.workoutExperience) setSelectedLevel(p.workoutExperience);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    const savedCompleted = localStorage.getItem('completedExercises');
+    if (savedCompleted) {
+      try {
+        setCompletedExercises(JSON.parse(savedCompleted));
+      } catch (e) {
+        console.error(e);
+      }
     }
   }, []);
 
-  // ML Model-based recommendation
-  const getMlWorkoutPlan = async () => {
-    if (!profile) {
-      toast.error("Complete your profile first", { description: "Go to Profile to set your age, weight, height and fitness goal." });
-      return;
+  const toggleExerciseComplete = (exerciseName: string) => {
+    const updated = {
+      ...completedExercises,
+      [exerciseName]: !completedExercises[exerciseName]
+    };
+    setCompletedExercises(updated);
+    localStorage.setItem('completedExercises', JSON.stringify(updated));
+    if (updated[exerciseName]) {
+      toast.success(`Completed: ${exerciseName}`);
     }
+  };
+
+  const getRestTime = () => {
+    if (selectedGoal === 'weight_loss') return '45–60s';
+    if (selectedGoal === 'muscle_gain') return selectedLevel === 'advanced' ? '90–120s' : '60–90s';
+    return '60s';
+  };
+
+  // ML-driven workout plan (FastAPI /api/ml/recommend-workout)
+  const getMlWorkoutPlan = async () => {
     setMlLoading(true);
+    setServiceError(null);
+    setActiveTab('ml');
     try {
-      const result = await recommendWorkout({
-        age: profile.age,
-        gender: profile.gender === 'female' ? 'Female' : 'Male',
-        weight: profile.weight,
-        height: profile.height,
-        fitness_goal: profile.fitnessGoal,
-        experience_level: profile.workoutExperience,
-      });
+      const payload = {
+        age: profile?.age || 25,
+        gender: profile?.gender === 'female' ? 'Female' : 'Male',
+        weight: profile?.weight || 75,
+        height: profile?.height || 180,
+        fitness_goal: selectedGoal,
+        experience_level: selectedLevel,
+      };
+
+      const result = await recommendWorkout(payload);
       setMlPlan(result);
-      setActiveTab('ml');
-      toast.success(result.model_used
-        ? '✅ ML Model workout generated.'
-        : '✅ Workout plan generated (rule-based fallback).');
+      toast.success(result.model_used ? 'Personalized plan generated via ML model.' : 'Workout plan generated.');
     } catch (error: any) {
-      console.error('[ML Workout]', error);
-      // Never tell the user to switch to Gemini — explain the real problem
-      const isOffline = error?.status === 503 || error?.status === 0 || error?.isOffline;
-      if (isOffline) {
-        toast.error('ML Backend Offline', {
-          description: 'Start FastAPI: cd backend && python -m uvicorn main:app --port 8000',
-          duration: 8000,
-        });
-      } else {
-        toast.error('ML prediction failed', { description: error?.message || 'Unexpected error from ML service' });
-      }
+      const msg = error?.message || 'ML workout service is currently unavailable.';
+      setServiceError(msg);
+      toast.error('ML Workout Service Unavailable', { description: msg });
     } finally {
       setMlLoading(false);
     }
   };
 
-  // Gemini AI-based recommendation
-  const getWorkoutPlan = async () => {
-    if (!profile) {
-      toast.error("User context missing.");
-      return;
-    }
-    setLoading(true);
+  // AI-driven workout plan (Gemini /api/gemini/generate)
+  const getAiWorkoutPlan = async () => {
+    setAiLoading(true);
+    setServiceError(null);
+    setActiveTab('ai');
     try {
-      const prompt = `Generate a personalized high-performance workout plan for:
-      Goal: ${profile.fitnessGoal}, Experience: ${profile.workoutExperience}, 
-      Age: ${profile.age}, Gender: ${profile.gender}, Weight: ${profile.weight}kg, 
-      Activity Level: ${profile.activityLevel}.
-      
-      Return ONLY a JSON object: 
-      { 
-        "recommendation": "Technical analysis of the training phase", 
-        "duration": "e.g. 45-60 min", 
-        "calories_target": "approx burn per session",
-        "intensity": "High",
+      const prompt = `Generate a tailored workout program for:
+      Goal: ${selectedGoal}, Level: ${selectedLevel}, Age: ${profile?.age || 25}, Weight: ${profile?.weight || 75}kg, Height: ${profile?.height || 180}cm.
+      Format strictly as JSON with:
+      {
+        "recommendation": "Executive summary of program strategy",
+        "duration": "45-60 min",
+        "calories_target": "350-450 kcal",
+        "intensity": "Moderate",
         "exercises": [
-          { "name": "Exercise", "sets": "3", "reps": "12", "instructions": "Technical tip", "muscle": "Chest" },
-          ...include 6-8 exercises focusing on body type and goal
+          { "name": "Exercise Name", "sets": "3", "reps": "10-12", "instructions": "Key form cues", "muscle": "Primary muscle" }
         ],
         "weekly_schedule": [
-          { "day": "Monday", "focus": "Push / Hypertrophy", "rest": false },
-          ...include 7 days with specific rest days
+          { "day": "Monday", "focus": "Push (Chest/Shoulders/Triceps)", "rest": false }
         ],
-        "recovery_suggestions": ["tip 1", "tip 2"]
+        "recovery_suggestions": ["Hydration", "Sleep quality"]
       }`;
-      
-      const result = await generateContent(prompt, "You are a world-class AI fitness architect specializing in hypertrophy and neural conditioning. Provide precision data in JSON format.");
-      setPlan(result);
-      setActiveTab('ai');
-      toast.success("Workout protocols synced.");
-    } catch (error) {
-      console.error(error);
-      toast.error("Neural link failure.");
+
+      const res = await generateContent(prompt, 'You are a professional strength and conditioning coach.');
+      setAiPlan(res);
+      toast.success('AI Workout plan synthesized.');
+    } catch (err: any) {
+      const msg = err?.message || 'AI Coach service is currently unavailable.';
+      setServiceError(msg);
+      toast.error('AI Workout Service Unavailable', { description: msg });
     } finally {
-      setLoading(false);
+      setAiLoading(false);
     }
   };
 
+  const logWorkoutSession = async () => {
+    const activeExercises = activeTab === 'ml' ? mlPlan?.exercises : aiPlan?.exercises;
+    if (!activeExercises || activeExercises.length === 0) return;
+
+    const doneCount = activeExercises.filter(e => completedExercises[e.name]).length;
+    if (doneCount === 0) {
+      toast.info('Check off at least one exercise before logging your session.');
+      return;
+    }
+
+    setSavingLog(true);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch('/api/workout-history', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          workoutType: activeTab === 'ml' ? (mlPlan?.workout_type || selectedGoal) : selectedGoal,
+          goal: selectedGoal,
+          level: selectedLevel,
+          exercisesCompleted: doneCount,
+          totalExercises: activeExercises.length,
+          date: new Date().toISOString()
+        })
+      });
+
+      if (!res.ok) throw new Error('Failed to save workout log');
+      toast.success('Workout session logged to your history!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not save workout history');
+    } finally {
+      setSavingLog(false);
+    }
+  };
+
+  const currentPlanExists = activeTab === 'ml' ? !!mlPlan : !!aiPlan;
+  const activeExercises = activeTab === 'ml' ? (mlPlan?.exercises ?? []) : (aiPlan?.exercises ?? []);
+  const activeSchedule = activeTab === 'ml' ? (mlPlan?.weekly_plan ?? []) : (aiPlan?.weekly_schedule ?? []);
+  const completedCount = activeExercises.filter(e => completedExercises[e.name]).length;
+  const progressPercent = activeExercises.length > 0 ? Math.round((completedCount / activeExercises.length) * 100) : 0;
+
   return (
-    <div className="space-y-12 pb-20">
-      <section className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-        <div>
-           <Badge className="bg-primary/5 text-primary border-primary/20 mb-4 px-4 py-1.5 uppercase font-black italic tracking-widest text-[10px]">Neural Protocol Engine v6.0</Badge>
-           <h1 className="text-5xl md:text-7xl font-black italic tracking-tighter uppercase leading-[0.8]">Neural <br/> <span className="text-primary text-neon">Training</span></h1>
-        </div>
-        <div className="flex gap-3">
-          <Button 
-            onClick={getMlWorkoutPlan} 
-            className="h-16 px-8 bg-purple-600 hover:bg-purple-700 text-white font-black uppercase italic rounded-2xl text-lg shadow-2xl active:scale-95 transition-all group"
-            disabled={mlLoading || !profile}
-          >
-            {mlLoading ? <Loader2 className="animate-spin mr-2" /> : <BrainCircuit size={24} className="mr-2 group-hover:scale-125 transition-transform" />}
-            {mlLoading ? "Predicting..." : "ML Model"}
-          </Button>
-          <Button 
-            onClick={getWorkoutPlan} 
-            className="h-16 px-8 bg-primary text-black font-black uppercase italic rounded-2xl text-lg shadow-2xl neon-glow active:scale-95 transition-all group"
-            disabled={loading || !profile}
-          >
-            {loading ? <Loader2 className="animate-spin mr-2" /> : <Sparkles size={24} className="mr-2 group-hover:scale-125 transition-transform" />}
-            {loading ? "Calculating Load..." : "Gemini AI"}
-          </Button>
-        </div>
-      </section>
-
-      {/* Active source indicator */}
-      {(mlPlan || plan) && (
-        <div className="flex gap-2">
-          <button
-            onClick={() => mlPlan && setActiveTab('ml')}
-            className={cn(
-              "px-6 py-2 rounded-full text-xs font-black uppercase transition-all",
-              activeTab === 'ml'
-                ? "bg-purple-600 text-white shadow-lg"
-                : "bg-white/5 text-white/40 hover:bg-white/10"
-            )}
-            disabled={!mlPlan}
-          >
-            <BrainCircuit size={12} className="inline mr-1.5" />
-            ML Model
-          </button>
-          <button
-            onClick={() => plan && setActiveTab('ai')}
-            className={cn(
-              "px-6 py-2 rounded-full text-xs font-black uppercase transition-all",
-              activeTab === 'ai'
-                ? "bg-primary text-black shadow-lg"
-                : "bg-white/5 text-white/40 hover:bg-white/10"
-            )}
-            disabled={!plan}
-          >
-            <Sparkles size={12} className="inline mr-1.5" />
-            Gemini AI
-          </button>
-        </div>
-      )}
-
-      {profile && metrics && (
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-           <Card className="glass-card p-8 border-primary/20 bg-primary/5 relative overflow-hidden group">
-              <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
-                 <Target size={64} />
-              </div>
-              <div className="text-[10px] font-black uppercase tracking-[0.4em] text-primary mb-2">Subject Objective</div>
-              <div className="text-3xl font-black italic tracking-tighter uppercase">{profile.fitnessGoal?.replace('_', ' ') || 'MAINTENANCE'}</div>
-              <div className="mt-4 flex items-center gap-2">
-                 <div className="h-1 w-full bg-white/5 rounded-full overflow-hidden">
-                    <motion.div initial={{ width: 0 }} animate={{ width: '85%' }} className="h-full bg-primary" />
-                 </div>
-                 <span className="text-[10px] font-black italic">85%</span>
-              </div>
-           </Card>
-
-           <Card className="glass-card p-8 border-white/5 relative overflow-hidden group">
-              <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
-                 <BrainCircuit size={64} />
-              </div>
-              <div className="text-[10px] font-black uppercase tracking-[0.4em] text-white/20 mb-2">Neural Grade</div>
-              <div className="text-3xl font-black italic tracking-tighter uppercase">{profile.workoutExperience}</div>
-              <Badge variant="outline" className="mt-4 border-white/5 text-[8px] font-black uppercase tracking-widest text-white/30">LEVEL_XP_SYNC</Badge>
-           </Card>
-
-           <Card className="glass-card p-8 border-white/5 relative overflow-hidden group">
-              <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
-                 <Zap size={64} />
-              </div>
-              <div className="text-[10px] font-black uppercase tracking-[0.4em] text-white/20 mb-2">Daily Threshold</div>
-              <div className="text-3xl font-black italic tracking-tighter uppercase">{metrics.tdee} KCAL</div>
-              <div className="text-[8px] font-black uppercase tracking-[0.3em] text-white/20 mt-4 italic">Estimated Burn Profile</div>
-           </Card>
-        </div>
-      )}
-
-      {/* ML Plan Summary */}
-      {mlPlan && activeTab === 'ml' && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="grid gap-4 md:grid-cols-3"
-        >
-          <Card className="glass-card p-6 border-purple-500/20 bg-purple-500/5">
-            <div className="text-[8px] font-black uppercase tracking-[0.4em] text-purple-400 mb-1">Workout Type</div>
-            <div className="text-xl font-black italic uppercase tracking-tighter">{mlPlan.workout_type}</div>
-          </Card>
-          <Card className="glass-card p-6 border-purple-500/20 bg-purple-500/5">
-            <div className="text-[8px] font-black uppercase tracking-[0.4em] text-purple-400 mb-1">Intensity</div>
-            <div className="text-xl font-black italic uppercase tracking-tighter">{mlPlan.intensity}</div>
-          </Card>
-          <Card className="glass-card p-6 border-purple-500/20 bg-purple-500/5">
-            <div className="text-[8px] font-black uppercase tracking-[0.4em] text-purple-400 mb-1">Source</div>
-            <div className="text-xl font-black italic uppercase tracking-tighter flex items-center gap-2">
-              <BrainCircuit size={20} />
-              {mlPlan.model_used ? 'ML Model' : 'Rule Engine'}
+    <div className="space-y-6 pb-12">
+      {/* Header & Engine Actions */}
+      <Card className="border border-slate-200/80 shadow-xs">
+        <CardHeader className="pb-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <CardTitle className="text-xl font-bold text-[#172554] flex items-center gap-2">
+                <Dumbbell className="h-5 w-5 text-[#2563EB]" />
+                Workout Planner
+              </CardTitle>
+              <CardDescription className="text-sm text-slate-500 mt-1">
+                Structured training programs tailored to your fitness objectives and experience level.
+              </CardDescription>
             </div>
-          </Card>
-        </motion.div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                onClick={getMlWorkoutPlan}
+                disabled={mlLoading || aiLoading}
+                variant="default"
+                className="bg-[#172554] hover:bg-[#1e3a8a] text-xs h-9 px-3.5"
+              >
+                {mlLoading ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <BrainCircuit className="h-3.5 w-3.5 mr-1.5 text-[#14B8A6]" />}
+                Generate ML Plan
+              </Button>
+
+              <Button
+                onClick={getAiWorkoutPlan}
+                disabled={aiLoading || mlLoading}
+                variant="outline"
+                className="text-xs h-9 px-3.5 border-slate-200"
+              >
+                {aiLoading ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5 text-[#2563EB]" />}
+                Generate AI Plan
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+      </Card>
+
+      {/* Goal & Experience Selectors */}
+      <Card className="shadow-xs border-slate-200">
+        <CardContent className="p-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {/* Fitness Goal */}
+            <div>
+              <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-2">
+                Fitness Goal
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: 'weight_loss', label: 'Fat Loss' },
+                  { id: 'maintenance', label: 'Maintenance' },
+                  { id: 'muscle_gain', label: 'Muscle Gain' },
+                ].map(g => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setSelectedGoal(g.id as any)}
+                    className={cn(
+                      'py-2.5 px-2 text-xs font-semibold rounded-lg border transition-all text-center',
+                      selectedGoal === g.id
+                        ? 'bg-[#172554] text-white border-[#172554] shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    )}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Experience Level */}
+            <div>
+              <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-2">
+                Experience Level
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: 'beginner', label: 'Beginner' },
+                  { id: 'intermediate', label: 'Intermediate' },
+                  { id: 'advanced', label: 'Advanced' },
+                ].map(l => (
+                  <button
+                    key={l.id}
+                    type="button"
+                    onClick={() => setSelectedLevel(l.id as any)}
+                    className={cn(
+                      'py-2.5 px-2 text-xs font-semibold rounded-lg border transition-all text-center',
+                      selectedLevel === l.id
+                        ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    )}
+                  >
+                    {l.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Engine Switcher (when at least one plan exists) */}
+      {(mlPlan || aiPlan) && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => { setActiveTab('ml'); setServiceError(null); }}
+            className={cn(
+              'px-4 py-2 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5',
+              activeTab === 'ml'
+                ? 'bg-[#172554] text-white border-[#172554]'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            )}
+          >
+            <BrainCircuit className="h-3.5 w-3.5" />
+            ML Model Plan {mlPlan ? '✓' : ''}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setActiveTab('ai'); setServiceError(null); }}
+            className={cn(
+              'px-4 py-2 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5',
+              activeTab === 'ai'
+                ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            )}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            AI Coach Plan {aiPlan ? '✓' : ''}
+          </button>
+        </div>
       )}
 
-      <div className="grid gap-8 lg:grid-cols-12">
-        {/* Weekly Timeline */}
-        <div className="lg:col-span-4 space-y-8">
-           {(activeTab === 'ml' ? mlPlan : plan) ? (
-             <Card className="glass-card p-8 border-white/5">
-                <div className="flex items-center gap-3 mb-8">
-                   <Calendar className="text-primary" size={24} />
-                   <h3 className="text-xl font-black italic uppercase tracking-tighter">Mission Timeline</h3>
+      {/* Service Unavailable / Error State */}
+      {serviceError && !currentPlanExists && (
+        <Card className="border-rose-200 bg-rose-50/50 shadow-xs">
+          <CardContent className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+              <div>
+                <h4 className="text-sm font-bold text-rose-900">
+                  {activeTab === 'ml' ? 'ML Workout Backend Unavailable' : 'AI Coach Service Unavailable'}
+                </h4>
+                <p className="text-xs text-rose-700 mt-1">{serviceError}</p>
+              </div>
+            </div>
+            <Button
+              onClick={activeTab === 'ml' ? getMlWorkoutPlan : getAiWorkoutPlan}
+              variant="outline"
+              size="sm"
+              className="border-rose-300 text-rose-800 hover:bg-rose-100 text-xs shrink-0"
+            >
+              <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Routine Display */}
+      {currentPlanExists ? (
+        <div className="space-y-6">
+          {/* Plan Summary Banner */}
+          <Card className="border-slate-200 shadow-xs bg-white">
+            <CardContent className="p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Target className="h-4 w-4 text-[#2563EB]" />
+                  <h3 className="text-sm font-bold text-[#172554]">
+                    {activeTab === 'ml' ? (mlPlan?.workout_type || 'ML Recommended Program') : 'AI Synthesized Program'}
+                  </h3>
                 </div>
-                <div className="space-y-3">
-                   {weeklySchedule.map((day, i) => (
-                     <div key={i} className={cn(
-                       "flex items-center justify-between p-4 rounded-2xl border transition-all group",
-                       day.rest ? "bg-white/[0.02] border-white/5 opacity-50" : "glass border-white/10 hover:border-primary/40 hover:bg-white/[0.05]"
-                     )}>
-                        <div className="space-y-1">
-                           <div className="text-[10px] font-black text-primary uppercase tracking-widest">{day.day}</div>
-                           <div className="text-sm font-black italic uppercase tracking-tighter text-white/80">{day.focus}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="primary" className="text-xs">
+                    Intensity: {activeTab === 'ml' ? mlPlan?.intensity : aiPlan?.intensity}
+                  </Badge>
+                  {activeTab === 'ai' && aiPlan?.duration && (
+                    <Badge variant="outline" className="text-xs">
+                      <Clock className="h-3 w-3 mr-1" /> {aiPlan.duration}
+                    </Badge>
+                  )}
+                  {activeTab === 'ai' && aiPlan?.calories_target && (
+                    <Badge variant="accent" className="text-xs">
+                      <Flame className="h-3 w-3 mr-1" /> {aiPlan.calories_target}
+                    </Badge>
+                  )}
+                  {activeTab === 'ml' && (
+                    <Badge variant={mlPlan?.model_used ? 'success' : 'secondary'} className="text-xs">
+                      {mlPlan?.model_used ? 'Trained ML Model' : 'Rule Engine'}
+                    </Badge>
+                  )}
+                </div>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {activeTab === 'ml' ? mlPlan?.recommendation : aiPlan?.recommendation}
+              </p>
+            </CardContent>
+          </Card>
+
+          {/* Progress Header */}
+          <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-slate-900">Today's Workout Completion</span>
+                <Badge variant={progressPercent === 100 ? 'success' : 'primary'}>
+                  {completedCount} / {activeExercises.length} Done ({progressPercent}%)
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-500">Click any exercise card to mark it complete.</p>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <div className="w-36 sm:w-44">
+                <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className="h-full bg-[#14B8A6] transition-all duration-300"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+              </div>
+              <Button
+                onClick={logWorkoutSession}
+                disabled={savingLog || completedCount === 0}
+                size="sm"
+                variant="outline"
+                className="text-xs h-8 shrink-0"
+              >
+                {savingLog ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Activity className="h-3.5 w-3.5 mr-1 text-[#14B8A6]" />}
+                Log Session
+              </Button>
+            </div>
+          </div>
+
+          {/* Exercise Grid */}
+          <div>
+            <h3 className="text-sm font-bold text-[#172554] mb-3 flex items-center gap-2">
+              <Dumbbell size={16} className="text-[#2563EB]" /> Exercise Regimen
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {activeExercises.map((ex, idx) => {
+                const isDone = !!completedExercises[ex.name];
+                return (
+                  <Card
+                    key={idx}
+                    className={cn(
+                      'border transition-all cursor-pointer',
+                      isDone ? 'bg-slate-50/70 border-emerald-300' : 'bg-white border-slate-200 hover:border-slate-300'
+                    )}
+                    onClick={() => toggleExerciseComplete(ex.name)}
+                  >
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className={cn('text-sm font-bold', isDone ? 'text-slate-500 line-through' : 'text-slate-900')}>
+                              {ex.name}
+                            </h4>
+                            <Badge variant="outline" className="text-[10px] py-0">
+                              {ex.muscle}
+                            </Badge>
+                          </div>
+                          <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">{ex.instructions}</p>
                         </div>
-                        {day.rest ? (
-                          <Badge className="bg-blue-500/10 text-blue-500 border-transparent text-[8px] font-black">REST</Badge>
-                        ) : (
-                          <Badge className="bg-primary/10 text-primary border-transparent text-[8px] font-black">ACTIVE</Badge>
-                        )}
-                     </div>
-                   ))}
-                </div>
-             </Card>
-           ) : (
-             <Card className="glass-card p-8 h-[500px] flex flex-col items-center justify-center text-center border-dashed">
-                <Calendar size={48} className="text-white/10 mb-6" />
-                <p className="text-white/20 font-black uppercase italic tracking-widest">Protocol Stasis</p>
-             </Card>
-           )}
+                        <div
+                          className={cn(
+                            'h-6 w-6 rounded-full border flex items-center justify-center shrink-0 transition-colors',
+                            isDone ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 bg-white'
+                          )}
+                        >
+                          {isDone && <CheckCircle2 size={14} />}
+                        </div>
+                      </div>
 
-           {plan && activeTab === 'ai' && (
-             <Card className="glass-card p-8 bg-primary/5 border-primary/20">
-                <div className="flex items-center gap-3 mb-6">
-                   <Info size={20} className="text-primary" />
-                   <h3 className="text-xl font-black italic uppercase tracking-tighter">System Recovery</h3>
-                </div>
-                <div className="space-y-4">
-                   {recoverySuggestions.map((tip, i) => (
-                     <div key={i} className="flex gap-4 p-4 rounded-2xl bg-black/40 border border-white/5">
-                        <Activity size={16} className="text-primary mt-0.5 shrink-0" />
-                        <p className="text-[10px] font-black text-white/60 uppercase leading-relaxed">{tip}</p>
-                     </div>
-                   ))}
-                </div>
-             </Card>
-           )}
-        </div>
+                      <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+                        <div className="flex items-center gap-4">
+                          <span><strong>Sets:</strong> {ex.sets}</span>
+                          <span><strong>Reps:</strong> {ex.reps}</span>
+                        </div>
+                        <span className="text-[11px] font-medium text-slate-500">Rest: {getRestTime()}</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          </div>
 
-        {/* Exercises */}
-        <div className="lg:col-span-8">
-           <AnimatePresence mode="wait">
-             {!(activeTab === 'ml' ? mlPlan : plan) ? (
-               <Card className="glass-card h-full flex flex-col items-center justify-center text-center p-12 border-dashed border-white/10">
-                  <div className="h-24 w-24 rounded-[2rem] bg-white/5 flex items-center justify-center text-white/10 mb-8 border border-white/5">
-                    <Dumbbell size={48} />
-                  </div>
-                  <h3 className="text-3xl font-black italic uppercase tracking-tighter text-white/20">Pending Optimization</h3>
-                  <p className="text-white/10 font-bold uppercase tracking-widest text-[10px] mt-2">Initialize neural link for exercise synthesis.</p>
-               </Card>
-             ) : (
-               <motion.div 
-                 key={`exercises-${activeTab}`}
-                 initial={{ opacity: 0, y: 20 }}
-                 animate={{ opacity: 1, y: 0 }}
-                 className="space-y-6"
-               >
-                 <div className="flex items-center justify-between px-2">
-                    <h3 className="text-sm font-black uppercase tracking-[0.3em] text-white/30">Movement Matrix</h3>
-                    <div className="flex items-center gap-6">
-                       {activeTab === 'ai' && plan && (
-                         <>
-                           <div className="flex items-center gap-2">
-                              <Timer size={14} className="text-primary" />
-                              <span className="text-[10px] font-black uppercase tracking-widest text-white/60">{plan.duration}</span>
-                           </div>
-                           <div className="flex items-center gap-2">
-                              <Activity size={14} className="text-orange-500" />
-                              <span className="text-[10px] font-black uppercase tracking-widest text-white/60">{plan.calories_target} KCAL</span>
-                           </div>
-                         </>
-                       )}
-                       {activeTab === 'ml' && mlPlan && (
-                         <Badge className="bg-purple-500/10 text-purple-400 border-purple-500/20 text-[8px] font-black uppercase tracking-wider px-3 py-1">
-                           <BrainCircuit size={10} className="mr-1" />
-                           {mlPlan.model_used ? 'ML Prediction' : 'Rule Engine'}
-                         </Badge>
-                       )}
+          {/* Weekly Schedule Table */}
+          {activeSchedule.length > 0 && (
+            <Card className="shadow-xs border-slate-200">
+              <CardHeader className="pb-3 border-b border-slate-100">
+                <CardTitle className="text-sm font-bold text-[#172554] flex items-center gap-2">
+                  <Calendar size={16} className="text-[#2563EB]" /> Weekly Workout Schedule
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="divide-y divide-slate-100">
+                  {activeSchedule.map((item, idx) => (
+                    <div key={idx} className="flex items-center justify-between px-5 py-3 hover:bg-slate-50/50">
+                      <div className="flex items-center gap-4">
+                        <span className="text-xs font-bold text-slate-800 w-20">{item.day}</span>
+                        <span className="text-xs text-slate-600 font-medium">{item.focus}</span>
+                      </div>
+                      <Badge variant={item.rest ? 'secondary' : 'primary'} className="text-[10px]">
+                        {item.rest ? 'Rest & Recover' : 'Training Day'}
+                      </Badge>
                     </div>
-                 </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
-                 <div className="grid gap-4">
-                   {exercises.map((ex, i) => (
-                     <motion.div
-                       key={`${activeTab}-${i}`}
-                       initial={{ opacity: 0, x: 20 }}
-                       animate={{ opacity: 1, x: 0 }}
-                       transition={{ delay: i * 0.1 }}
-                     >
-                        <Card className="glass-card group hover:bg-white/[0.04] transition-all border-none relative overflow-hidden">
-                           <div className={cn(
-                             "absolute top-0 left-0 h-full w-1.5 group-hover:bg-primary transition-all",
-                             activeTab === 'ml' ? "bg-purple-500/20 group-hover:bg-purple-500" : "bg-primary/20"
-                           )} />
-                           <CardContent className="p-8 flex flex-col md:flex-row md:items-center justify-between gap-8">
-                              <div className="flex items-center gap-6">
-                                 <div className="h-16 w-16 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-center text-primary group-hover:scale-110 transition-transform shadow-xl">
-                                    <Dumbbell size={28} />
-                                 </div>
-                                 <div>
-                                    <div className="text-[8px] font-black text-primary uppercase tracking-[0.4em] mb-1">{ex.muscle}</div>
-                                    <h4 className="text-2xl font-black italic uppercase tracking-tighter group-hover:text-primary transition-colors">{ex.name}</h4>
-                                    <p className="text-[10px] font-bold text-white/30 uppercase mt-1 tracking-widest line-clamp-1">{ex.instructions}</p>
-                                 </div>
-                              </div>
-                              <div className="flex gap-4 text-center">
-                                 <div className="px-6 py-3 rounded-2xl bg-black/40 border border-white/5 min-w-[100px]">
-                                    <div className="text-[8px] font-black text-white/20 uppercase mb-1">Sets</div>
-                                    <div className="text-2xl font-black italic">{ex.sets}</div>
-                                 </div>
-                                 <div className="px-6 py-3 rounded-2xl bg-black/40 border border-white/5 min-w-[100px]">
-                                    <div className="text-[8px] font-black text-white/20 uppercase mb-1">Reps</div>
-                                    <div className="text-2xl font-black italic">{ex.reps}</div>
-                                 </div>
-                              </div>
-                           </CardContent>
-                        </Card>
-                     </motion.div>
-                   ))}
-                 </div>
-
-                 <div className="pt-8">
-                    <Card className="glass-card p-10 border-primary/10 overflow-hidden group">
-                       <div className="absolute top-0 right-0 p-8 opacity-[0.03] group-hover:scale-110 transition-transform">
-                          <Trophy size={160} />
-                       </div>
-                       <div className="flex flex-col md:flex-row items-center gap-8 text-center md:text-left">
-                          <div className={cn(
-                            "h-20 w-20 rounded-[2rem] flex items-center justify-center text-black shadow-2xl",
-                            activeTab === 'ml' ? "bg-purple-500" : "bg-primary"
-                          )}>
-                             {activeTab === 'ml' ? <BrainCircuit size={40} /> : <Sparkles size={40} />}
-                          </div>
-                          <div>
-                             <h4 className="text-2xl font-black italic uppercase tracking-tighter mb-2">
-                               {activeTab === 'ml' ? 'ML Recommendation' : 'Neural Recommendation'}
-                             </h4>
-                             <p className="text-white/40 font-medium max-w-2xl leading-relaxed italic">
-                               {activeTab === 'ml' && mlPlan
-                                 ? mlPlan.recommendation
-                                 : plan?.recommendation}
-                             </p>
-                          </div>
-                       </div>
-                    </Card>
-                 </div>
-               </motion.div>
-             )}
-           </AnimatePresence>
+          {/* Recovery Suggestions (AI Plan) */}
+          {activeTab === 'ai' && aiPlan?.recovery_suggestions && aiPlan.recovery_suggestions.length > 0 && (
+            <Card className="shadow-xs border-slate-200">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-bold text-[#172554] flex items-center gap-2">
+                  <ShieldCheck size={16} className="text-[#14B8A6]" /> Recovery Guidelines
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <ul className="space-y-1.5 text-xs text-slate-600 list-disc pl-4">
+                  {aiPlan.recovery_suggestions.map((tip, i) => (
+                    <li key={i}>{tip}</li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
         </div>
-      </div>
+      ) : !serviceError && (
+        /* Empty State */
+        <Card className="shadow-xs border-dashed border-slate-300 bg-white">
+          <CardContent className="p-10 text-center space-y-3">
+            <div className="h-12 w-12 rounded-xl bg-blue-50 text-[#2563EB] mx-auto flex items-center justify-center">
+              <Dumbbell size={24} />
+            </div>
+            <div>
+              <p className="font-bold text-slate-800 text-sm">No Workout Plan Generated Yet</p>
+              <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
+                Select your fitness goal and experience level above, then click <strong>Generate ML Plan</strong> or <strong>Generate AI Plan</strong> to build your personalized program.
+              </p>
+            </div>
+            <div className="flex justify-center gap-2 pt-1">
+              <Button
+                onClick={getMlWorkoutPlan}
+                disabled={mlLoading}
+                className="bg-[#172554] hover:bg-[#1e3a8a] text-xs h-9"
+              >
+                {mlLoading ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}
+                Generate ML Program
+              </Button>
+              <Button
+                onClick={getAiWorkoutPlan}
+                disabled={aiLoading}
+                variant="outline"
+                className="text-xs h-9"
+              >
+                {aiLoading ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}
+                Generate AI Program
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
